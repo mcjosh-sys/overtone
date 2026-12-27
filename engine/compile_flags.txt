@@ -1,0 +1,7 @@
+--target=armv7a-linux-androideabi30
+--sysroot=../tools/ndk/sysroot
+-std=c11
+-Iinclude
+-Isrc
+-Wall
+-Wextra
