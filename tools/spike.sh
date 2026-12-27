@@ -5,7 +5,9 @@
 #   su -M -c "sh tools/spike.sh up"      stage engine + patched config, mount, restart audio
 #   su -M -c "sh tools/spike.sh down"    unmount, restart audio
 #   su -M -c "sh tools/spike.sh status"  mounts, factory listing, engine status, logs, denials
-#   su -M -c "sh tools/spike.sh set KEY=VALUE ..."   write state.conf (engine picks it up live)
+#   su -M -c "sh tools/spike.sh set LINE ..."   write state.conf, one argument per line
+#                                                  (e.g. enabled=1 [speaker] preamp=-6)
+#   su -M -c "sh tools/spike.sh load FILE"      install FILE as state.conf
 #   su -M -c "sh tools/spike.sh meters"  one line of live meters per instance
 #   su -M -c "sh tools/spike.sh reload"  swap in a rebuilt engine and restart audio
 set -e
@@ -82,7 +84,7 @@ cmd_up() {
     chown 1041:1005 $CTL
     chmod 0770 $CTL
     chcon u:object_r:vendor_audio_data_file:s0 $CTL
-    write_state enabled=1 gain_db=0
+    write_state enabled=1   # no class sections: every output bypassed
 
     mount -o bind $STAGE/soundfx $SFX
     mount -o bind $STAGE/audio_effects.xml $XML
@@ -136,6 +138,8 @@ reload) cmd_reload ;;
 down) cmd_down ;;
 status) cmd_status ;;
 set) shift; write_state "$@"; echo "state.conf:"; cat $CTL/state.conf ;;
-meters) ping_engine; grep -E "^inst" $CTL/status | grep -o -E "session=[0-9]+|dev=0x[0-9a-f]+|vol=[0-9./]+|peak_[a-z]+_db=[-0-9.]+|seq=[0-9]+" | tr "\n" " "; echo ;;
-*) die "usage: spike.sh up|down|reload|status|meters|set KEY=VALUE..." ;;
+load) [ -f "$2" ] || die "load: no file $2"; tmp=$CTL/.state.tmp; cp "$2" "$tmp"; chown 1041:1005 "$tmp"
+    chmod 0640 "$tmp"; mv -f "$tmp" "$CTL/state.conf"; echo "loaded $2" ;;
+meters) ping_engine; grep -E "^(inst|config_error)" $CTL/status | grep -o -E "^config_error=.*|session=[0-9]+|class=[a-z]+|profile=[^ ]+|dev=0x[0-9a-f]+|vol=[0-9./]+|peak_[a-z]+_db=[-0-9.]+|gr_db=[0-9.]+|cpu_pct=[0-9.]+|seq=[0-9]+" | tr "\n" " "; echo ;;
+*) die "usage: spike.sh up|down|reload|status|meters|set LINE...|load FILE" ;;
 esac
