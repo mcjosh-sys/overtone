@@ -1,0 +1,8 @@
+# Build outputs
+/build/
+/dist/
+# Downloaded NDK arm sysroot subset (tools/fetch-ndk-sysroot.py)
+/tools/ndk/
+# Upstream reference sources fetched for transcription
+/reference/
+*.o
