@@ -12,7 +12,7 @@ The recommended architecture works on this phone end to end:
 |---|---|
 | Build a 32-bit effect library on the phone | Pass |
 | Effect HAL loads it from an overlaid `/vendor/lib/soundfx` | Pass |
-| `<postprocess>` music entry attaches it to music sessions | Pass (MediaPlayer); Spotify / YT Music not yet checked |
+| `<postprocess>` music entry attaches it to music sessions | Pass (MediaPlayer, YouTube Music); Spotify not yet checked |
 | Config file + inotify control channel from the HAL | Pass, no SELinux denials |
 | Live parameter change | Pass (-12 dB measured exactly) |
 | Recovery back to stock | Pass |
@@ -81,12 +81,21 @@ The recommended architecture works on this phone end to end:
   `stopped` trigger restarts the HAL cleanly, without the audioserver/HAL `onrestart`
   chain.
 
+### YouTube Music
+- YouTube Music plays on the same deep-buffer thread (not offloaded). Bringing the
+  engine up mid-song (audio restart) attached an instance to its session when
+  playback resumed; real music flowed through at -4 to -6 dBFS peak, output equal to
+  input at unity.
+- At the time, WhatsApp held `AUDIO_MODE_IN_COMMUNICATION` with Bluetooth earphones
+  connected, so media was routed to the headset's SCO (hands-free) link. The engine
+  received device `0x20` (`BLUETOOTH_SCO_HEADSET`) and volume 1.0 (the headset owns
+  volume on that route). Phase 1 should give SCO its own light profile: the link is
+  narrow-band, so heavy processing is wasted there.
+
 ## Still to verify
-- Spotify and YouTube Music sessions: which thread they use, and whether the
-  postprocess instance attaches. Needs the owner to play something while the engine
-  is up.
-- Bluetooth A2DP and USB: whether the effect runs on those threads, and which
-  `EFFECT_CMD_SET_DEVICE` values arrive.
+- Spotify: thread and attachment (expected to match YouTube Music).
+- Bluetooth A2DP (normal stereo profile) and USB: whether the effect runs on those
+  threads, and which `EFFECT_CMD_SET_DEVICE` values arrive. SCO is confirmed (above).
 - The Hybrid Mount module overlay, as opposed to bind mounts. This belongs to the
   module stage: overlay labels, files present before the HAL starts, no 0-byte
   placeholders.
