@@ -1,5 +1,5 @@
 # Build outputs
-/build/
+build/
 /dist/
 # Downloaded NDK arm sysroot subset (tools/fetch-ndk-sysroot.py)
 /tools/ndk/
