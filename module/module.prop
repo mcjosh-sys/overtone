@@ -1,0 +1,6 @@
+id=overtone
+name=Overtone
+version=v0.1.0
+versionCode=1
+author=mcjosh
+description=Sound enhancement for music: parametric EQ, bass boost and virtual bass, stereo width, headphone crossfeed, loudness and a peak limiter, with a profile per output (speaker, wired, Bluetooth). Open-source engine, no vendor blobs. Control: WebUI, Action (next profile) or su -c overtone.

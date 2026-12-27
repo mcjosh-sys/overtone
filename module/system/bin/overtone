@@ -1,0 +1,3 @@
+#!/system/bin/sh
+# Overtone CLI - see: su -c overtone help
+exec sh /data/adb/modules/overtone/common/overtone.sh "$@"
