@@ -45,7 +45,7 @@ test('home with a loaded engine and one instance', async () => {
   const out = html(A.viewRegions(s));
   assert.ok(out.includes('Playing on Bluetooth'));
   assert.ok(out.includes('class="np-name">Bass<'));
-  assert.ok(out.includes('Engine 0.1.0, running'));
+  assert.ok(out.includes('Engine 0.1.0 is running'));
   assert.ok(out.includes('48 kHz'));
   assert.ok(out.includes('Volume 44%'));
   assert.ok(out.includes('Limiter'));
@@ -384,6 +384,17 @@ test('doctor results render, including a failing check with non-zero exit', asyn
   assert.ok(out.includes('1 of 4 checks need attention.'));
   assert.ok(out.includes('class="check bad"'));
   assert.ok(out.includes('reboot once after installing'));
+  assert.ok(out.includes('Engine</span><span>Not loaded'));
+});
+
+test('home header stays the same between polls, so taps on it are not lost', async () => {
+  await fresh();
+  const a = A.renderHero(A.state);
+  await A.loadStatus();
+  await A.loadStatus();
+  assert.strictEqual(A.renderHero(A.state), a);
+  A.state.tab = 'tools';
+  assert.ok(A.renderTools(A.state).includes('Engine running for'));
 });
 
 test('export modal shows the current text', async () => {

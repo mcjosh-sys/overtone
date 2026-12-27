@@ -754,7 +754,7 @@
     let sub;
     if (!s.bridge) sub = 'Not connected';
     else if (!st) sub = s.statusErr ? 'Status unavailable' : 'Reading status…';
-    else if (st.engine.loaded) sub = 'Engine ' + esc(st.engine.version || '') + (num(st.engine.uptime_s) !== null ? ', running ' + fmtUptime(st.engine.uptime_s) : '');
+    else if (st.engine.loaded) sub = 'Engine ' + esc(st.engine.version || '') + ' is running';
     else sub = 'Engine not loaded';
     const on = st ? st.enabled : false;
     let html = '<header class="top"><div><h1>Overtone</h1><p class="sub">' + sub + '</p></div>' +
@@ -1145,6 +1145,7 @@
       html += '<section class="sec"><h2>About</h2><div class="card rows about">' +
         '<div class="kv"><span>Module</span><span>' + esc(st.module.version || 'unknown') + '</span></div>' +
         '<div class="kv"><span>Engine</span><span>' + (st.engine.loaded ? esc(st.engine.version || 'unknown') : 'Not loaded') + '</span></div>' +
+        (num(st.engine.uptime_s) !== null ? '<div class="kv"><span>Engine running for</span><span>' + fmtUptime(st.engine.uptime_s) + '</span></div>' : '') +
         (num(st.engine.pid) !== null ? '<div class="kv"><span>Audio HAL process</span><span>' + st.engine.pid + '</span></div>' : '') +
         '</div></section>';
     }
