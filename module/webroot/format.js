@@ -379,7 +379,7 @@
 
   function biquad(type, f0, gainDb, q, fs) {
     const A = Math.pow(10, gainDb / 40);
-    const w0 = 2 * Math.PI * clamp(f0, 1, fs * 0.49) / fs;
+    const w0 = 2 * Math.PI * clamp(f0, 1, fs * 0.45) / fs; // the engine's limit
     const cw = Math.cos(w0), sw = Math.sin(w0);
     const alpha = sw / (2 * q);
     const sA = Math.sqrt(A);
@@ -422,15 +422,21 @@
     return 10 * Math.log10(Math.max(num, 1e-30) / Math.max(den, 1e-30));
   }
 
-  // Largest boost that auto_preamp compensates (EQ peaks/shelves and the bass shelf).
-  function maxBoost(s) {
-    let m = 0;
-    for (let i = 1; i <= EQ_SLOTS; i++) {
-      const b = s['eq' + i];
-      if (b && (b.type === 'peak' || b.type === 'lowshelf' || b.type === 'highshelf')) m = Math.max(m, b.gain);
+  // Largest boost auto_preamp compensates, computed as the engine does: the peak of
+  // the static filters' combined response (EQ, bass shelf, high-pass) over 97
+  // log-spaced points from 20 Hz to 20 kHz (or 0.45 fs). Overlapping boosts add up.
+  function maxBoost(s, fs) {
+    fs = fs || 48000;
+    const filters = filtersFor(s, fs);
+    if (!filters.length) return 0;
+    const top = Math.min(20000, 0.45 * fs);
+    let best = 0;
+    for (let i = 0; i <= 96; i++) {
+      const f = 20 * Math.pow(top / 20, i / 96);
+      const g = filters.reduce((acc, c) => acc + magDb(c, f, fs), 0);
+      if (g > best) best = g;
     }
-    if (s.bass === 'shelf' || s.bass === 'both') m = Math.max(m, s.bass_gain);
-    return m;
+    return best;
   }
 
   function effectivePreamp(s) {

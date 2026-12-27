@@ -250,8 +250,8 @@ test('flat profile is 0 dB everywhere', () => {
 
 test('+6 dB peak at 1 kHz with auto preamp reads about +3 dB', () => {
   const s = F.settingsFor(F.parse('eq1=peak 1000 6 1.41\n'), null);
-  near(F.maxBoost(s), 6, 1e-9);
-  near(F.effectivePreamp(s), -3, 1e-9);
+  near(F.maxBoost(s), 6, 0.05);
+  near(F.effectivePreamp(s), -3, 0.03);
   near(at(s, 1000), 3, 0.05);
   near(at(s, 50), -3, 0.1);
   s.auto_preamp = 0;
@@ -274,7 +274,9 @@ test('hpf is 4th order: about -3 dB at the corner and -24 dB an octave below', (
 
 test('bass shelf counts toward auto preamp; bypass is flat', () => {
   const s = F.settingsFor(F.parse('bass=both\nbass_gain=8\nbass_freq=80\neq1=peak 1000 4 1\n'), null);
-  near(F.maxBoost(s), 8, 1e-9);
+  near(F.maxBoost(s), 8, 0.3);
+  const o = F.settingsFor(F.parse('bass=shelf\nbass_gain=6\nbass_freq=100\neq1=lowshelf 100 6 0.707\n'), null);
+  near(F.maxBoost(o), 12, 0.3, 'overlapping boosts add up, as in the engine');
   const v = F.settingsFor(F.parse('bass=virtual\nbass_gain=8\n'), null);
   near(F.maxBoost(v), 0, 1e-9, 'virtual-only bass does not use the shelf');
   s.bypass = 1;

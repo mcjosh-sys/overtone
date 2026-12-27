@@ -220,7 +220,9 @@ test('band edits: graphic slot, type change, clear, per-output flatten', async (
   await A.flushSave();
   t = lastSave(mock).text;
   assert.ok(!t.includes('eq5='), t);
-  assert.ok(/\[speaker\]\neq1=peak 6000 0 0.707\n/.test(t), t);
+  assert.ok(/\[speaker\]\neq1=off\n/.test(t), t);
+  assert.strictEqual(F.settingsFor(F.parse(t), 'speaker').eq1, null, 'band gone for the speaker');
+  assert.ok(F.settingsFor(F.parse(t), null).eq1, 'band kept for the other outputs');
 });
 
 test('toggles: hpf, limiter, bool keys and enums', async () => {

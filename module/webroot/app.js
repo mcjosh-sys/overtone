@@ -1318,7 +1318,8 @@
     'band-flat': d => {
       const ed = S.editor;
       const b = ed && bandAt(ed, Number(d.slot));
-      if (b) { editBand(Number(d.slot), { type: 'peak', gain: 0 }); render(); }
+      // eqN=off in the class section drops the band for that output only.
+      if (b) { F.setRaw(ed.doc, ed.scope, 'eq' + Number(d.slot), 'off'); changed(); render(); }
     },
     reset: d => { if (F.KEYS[d.key]) { resetKey(d.key); render(); } },
     toggle: d => {
