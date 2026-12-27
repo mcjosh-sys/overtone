@@ -1,6 +1,8 @@
 # Sound enhancement module for vili (Xiaomi 11T Pro): options analysis
 
-Date: 2026-12-27. The device facts below were checked on the phone today by the lead, four researchers and their verifiers. Web sources carry dates where they matter. Anything marked "unverified" or "inference" has not been confirmed.
+Date: 2026-12-27. The device facts below were checked on the phone on that date; web sources carry dates where they matter. Anything marked "unverified" or "inference" has not been confirmed.
+
+**Decision (2026-12-27):** the recommended hybrid (H1) was chosen: our own MIT-licensed engine (option C) plus the volume-listener restore (E1), WebUI and CLI first, a priv-app later, speakers and headphones, no proprietary blobs. Phase 0 results are in [phase0-results.md](phase0-results.md).
 
 ## 1. Bottom line
 
@@ -64,7 +66,7 @@ The AOSP rules that apply (frameworks/av main, checked Dec 2026):
 
 ### Speakers and amps
 - Two Cirrus CS35L41 smart amps: 1-0040 (top unit, doubles as earpiece, "RCV") and 1-0041 (bottom). They are fed over TERT_TDM at 96 kHz, 24-bit.
-- Each amp's own DSP runs "Protection" firmware (`cs35l41-dsp1-spk-prot*`), with factory calibration from `/mnt/vendor/persist/audio` (6.45 and 6.58 ohm). Qualcomm-side speaker protection is off. The lead's earlier "no smart amp" grep missed these because they are in `mixer_paths_overlay_static.xml`.
+- Each amp's own DSP runs "Protection" firmware (`cs35l41-dsp1-spk-prot*`), with factory calibration from `/mnt/vendor/persist/audio` (6.45 and 6.58 ohm). Qualcomm-side speaker protection is off. A grep of `mixer_paths.xml` alone misses them because they are in `mixer_paths_overlay_static.xml`.
 - AMP PCM Gain is 18 out of a maximum of 20. That is about 18.5 of 20.5 dB by the mainline TLV, so only about 2 dB of headroom is left, and the protection sits in front of it anyway.
 - Inference, not measured: large bass shelf boosts on the speakers will mostly drive the amp protection into limiting. Speaker bass should therefore be psychoacoustic bass plus a high-pass filter and a limiter.
 - `ro.audio.monitorRotation=true`. Whether the HAL swaps L/R on rotation is unverified.
@@ -74,7 +76,7 @@ The AOSP rules that apply (frameworks/av main, checked Dec 2026):
 - Dolby userspace is gone: no libhwdap or libswdap, no DMS service, no `dax-default.xml`, no UI.
 - What remains:
   - The ADSP module `capi_v2_dap_cpdp.so`, registered in `adsp_avs_config.acdb` as module 0x100108DB.
-  - That ID also appears in the Tutu ACDB topology and calibration files (Global 6, Speaker 78, Headset 156, Bluetooth 78 hits). One researcher's 4-byte-aligned search missed them.
+  - That ID also appears in the Tutu ACDB topology and calibration files (Global 6, Speaker 78, Headset 156, Bluetooth 78 hits). A 4-byte-aligned search misses some of them.
   - "get dolby scenario" hooks in the HAL, and the `media_codecs_with_dolby_*.xml` files.
 - Stock HyperOS shipped `libhwdap.so` (the "dap" effect, UUID 9d4921da-8225-4f29-aefa-39537a04bcaa, run on the ADSP), `libswdap.so` (software DAP), libswgamedap, libswvqe, libmisoundfx, libozoprocessing, `dms@2.0-service` and a vili `dax-default.xml`.
 - MiSound remnants:
@@ -111,7 +113,7 @@ The AOSP rules that apply (frameworks/av main, checked Dec 2026):
 | MODIFY_DEFAULT_AUDIO_EFFECTS | signature\|privileged | Device effects |
 | DUMP | signature\|privileged\|development | pm-grantable |
 
-- `ro.control_privapp_permissions` is not enforcing. The verifier read it as `log`; one researcher saw it empty.
+- `ro.control_privapp_permissions` is not enforcing (observed as `log`, and once as empty).
 - Module overlay files keep the `system_file` label. The Thermal_Qualcomm overlay in `/vendor/etc` shows this today, and `hal_audio_default` cannot read `system_file`. Module files must be relabeled `vendor_file` (.so) and `vendor_configs_file` (.xml).
 
 ### Installed things to be aware of
@@ -528,7 +530,7 @@ Known failure modes to design around:
 - A future switch to an AIDL effect HAL would stop the library from loading.
 - Hybrid Mount overlays may survive safe mode; know your manual disable path before testing.
 
-## 8. Open questions for you
+## 8. Open questions (answered by the decision above)
 1. Licensing: is GPL acceptable? It is needed to reuse JamesDSP, RV4A or ResonanceFX code. Otherwise everything is written from scratch and stays MIT.
 2. Release: private use only, or public like your other modules? This decides Dolby and MiSound, bundled AutoEQ data, HRIR datasets and IRs.
 3. Scope: speakers only, or headphones too? Which ones: passive USB-C analog adapter, USB DAC, Bluetooth?
