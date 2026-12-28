@@ -1,5 +1,6 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# Builds the engine, runs every test suite, and packs the flashable module:
+# Builds the engine, runs every test suite, packs the flashable module and refreshes
+# update.json for root managers' update checks:
 #   dist/Overtone-<version>.zip
 # Usage: tools/build-module.sh [--no-test]
 set -euo pipefail
@@ -40,4 +41,20 @@ with zipfile.ZipFile(out, "w") as z:
     add(z, os.path.join(root, "engine", "build", "libovertone.so"), "system/vendor/lib/soundfx/libovertone.so")
     add(z, os.path.join(root, "LICENSE"), "LICENSE")
 print("built", os.path.relpath(out, root), os.path.getsize(out), "bytes")
+
+# update.json (root managers read it through module.prop's updateJson): points at the
+# release asset for this version, so publish the zip as a GitHub release with this tag.
+import json
+repo = "mcjosh-sys/overtone"
+name = os.path.basename(out)
+update = {
+    "version": props["version"],
+    "versionCode": int(props["versionCode"]),
+    "zipUrl": "https://github.com/%s/releases/download/%s/%s" % (repo, props["version"], name),
+    "changelog": "https://raw.githubusercontent.com/%s/main/CHANGELOG.md" % repo,
+}
+with open(os.path.join(root, "update.json"), "w") as f:
+    json.dump(update, f, indent=2)
+    f.write("\n")
+print("update.json ->", props["version"], "(%s)" % props["versionCode"])
 PY

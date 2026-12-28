@@ -34,6 +34,14 @@ first install on the device is next. See `docs/`.
     tools/build-module.sh                          # all of the above, then dist/Overtone-<version>.zip
     tests/webui/preview.sh                         # WebUI preview with a fake CLI
 
+## Releasing
+
+1. Bump `version` and `versionCode` in `module/module.prop`, and add a `CHANGELOG.md` entry.
+2. Run `tools/build-module.sh`: it tests, builds `dist/Overtone-<version>.zip` and rewrites
+   `update.json` to point at that version's release asset.
+3. Merge through a pull request, then publish a GitHub release tagged `<version>` with the zip
+   attached. Root managers find it through `update.json` (`updateJson` in `module.prop`).
+
 ## License
 
 MIT. `engine/include/effect_abi.h` transcribes Apache-2.0 AOSP headers (noted in the file).
