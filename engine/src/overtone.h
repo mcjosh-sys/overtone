@@ -20,7 +20,7 @@
 
 #include "effect_abi.h"
 
-#define OT_VERSION "0.1.1"
+#define OT_VERSION "0.2.0"
 #define OT_LOG_TAG "overtone"
 #ifndef OT_DIR /* the host tests point it elsewhere */
 #define OT_DIR "/data/vendor/audio/overtone"

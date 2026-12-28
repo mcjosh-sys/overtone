@@ -1,6 +1,6 @@
 # Changelog
 
-### Unreleased
+### v0.2.0 (2026-12-28)
 - **Headphone virtualizer:** `virtualizer=studio|room|live|warm` plays the music through two
   virtual speakers in a room, using measured responses of a KU100 dummy head from the
   SADIE II database (University of York, Apache-2.0). Studio is the measured, treated

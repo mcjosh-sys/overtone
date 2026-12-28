@@ -4,8 +4,9 @@ A sound enhancement module for the Xiaomi 11T Pro (vili) on Android 17 with APat
 a native effect engine that runs inside the phone's audio effect HAL, plus a
 frontend for profiles (bass, immersive, vocal and so on).
 
-Status: v0.1 released and running on the device (engine, module, WebUI). In progress:
-the headphone virtualizer (v0.2). See `docs/` and `CHANGELOG.md`.
+Status: v0.2 released and running on the device (engine, module, WebUI, headphone
+virtualizer). Next: a companion app (quick settings tile, per-headphone and per-app
+profiles). See `docs/` and `CHANGELOG.md`.
 
 ## Layout
 
