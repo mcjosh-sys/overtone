@@ -208,8 +208,35 @@ static void test_control(void) {
     put_file("ping", "");
     CHECK(read_status(st, sizeof(st), "profile=hp"), "status after ping: %s", st);
     CHECK(strstr(st, "engine=" OT_VERSION "\n") && strstr(st, "config_error=\n") && strstr(st, "enabled=1\n") &&
-              strstr(st, "class=headphone") && strstr(st, "instances=1\n") && strstr(st, "cpu_pct="),
+              strstr(st, "class=headphone") && strstr(st, "instances=1\n") && strstr(st, "cpu_pct=") &&
+              strstr(st, " vz=off"),
           "status fields: %s", st);
+
+    /* The running virtualizer shows in the status. */
+    put_file("state.conf",
+             "version=1\nenabled=1\n"
+             "[speaker]\nprofile=quiet\nname=Quiet\npreamp=-6\nauto_preamp=0\nlimiter=off\n"
+             "[headphone]\nprofile=hp\npreamp=-12\nauto_preamp=0\nlimiter=off\nvirtualizer=room\n");
+    int seen = 0;
+    for (int i = 0; i < 150 && !seen; i++) {
+        block_peak(h);
+        put_file("ping", "");
+        sleep_ms(20);
+        FILE *f = fopen(OT_DIR "/status", "r");
+        if (f != NULL) {
+            size_t n = fread(st, 1, sizeof(st) - 1, f);
+            st[n] = '\0';
+            fclose(f);
+            seen = strstr(st, " vz=room") != NULL;
+        }
+    }
+    CHECK(seen, "status shows vz=room: %s", st);
+    put_file("state.conf",
+             "version=1\nenabled=1\n"
+             "[speaker]\nprofile=quiet\nname=Quiet\npreamp=-6\nauto_preamp=0\nlimiter=off\n"
+             "[headphone]\nprofile=hp\npreamp=-12\nauto_preamp=0\nlimiter=off\n");
+    p = wait_level(h, 0.1f * 0.251189f);
+    CHECK(fabsf(p - 0.0251f) < 0.001f, "virtualizer off again, got %.4f", p);
 
     /* A bad file is rejected and the last good config stays. */
     put_file("state.conf", "enabled=1\n[headphone]\npreamp=loud\n");

@@ -44,6 +44,7 @@
     vb_amount: { kind: 'num', min: 0, max: 100, step: 1, def: 0, unit: '%' },
     width: { kind: 'num', min: 0, max: 200, step: 5, def: 100, unit: '%' },
     crossfeed: { kind: 'enum', values: ['off', 'default', 'cmoy', 'jmeier'], def: 'off' },
+    virtualizer: { kind: 'enum', values: ['off', 'studio', 'room', 'live', 'warm'], def: 'off' },
     loudness: { kind: 'num', min: 0, max: 100, step: 5, def: 0, unit: '%' },
     limiter: { kind: 'num', min: -12, max: 0, step: 0.5, def: -1, unit: 'dBFS', offValue: 'off' },
     name: { kind: 'text', def: '' },

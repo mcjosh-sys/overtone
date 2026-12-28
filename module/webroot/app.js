@@ -822,6 +822,7 @@
         meter('In', i.peak_in_db) + meter('Out', i.peak_out_db) + meter('Limiter', i.gr_db, 'gr') +
         '<div class="inst-foot">' +
         (rate ? '<span>' + rate + '</span>' : '') + (vol ? '<span>' + vol + '</span>' : '') +
+        (i.virtualizer && i.virtualizer !== 'off' ? '<span>Virtualizer: ' + esc(VZ_LABELS[i.virtualizer] || i.virtualizer) + '</span>' : '') +
         '<span>CPU ' + (num(i.cpu_pct) !== null ? i.cpu_pct.toFixed(1) : '–') + '%</span>' +
         '<span class="' + (clips ? 'clip' : '') + '">' + (clips === 1 ? '1 clip' : clips + ' clips') + '</span>' +
         '</div></article>';
@@ -973,7 +974,19 @@
   }
 
   function ovrMark(ed, key) {
-    if (!ed.scope || !F.hasKey(ed.doc, ed.scope, key)) return '';
+    if (!ed.scope) {
+      // Editing All outputs: say which outputs keep their own value, since a change here
+      // doesn't reach them. Lead with the output that's playing.
+      const over = F.CLASSES.filter(c => F.hasKey(ed.doc, c, key));
+      if (!over.length) return '';
+      const active = S.status && S.status.active_class;
+      const target = over.includes(active) ? active : over[0];
+      const live = target === active;
+      return '<span class="ovr-other' + (live ? ' live' : '') + '">' +
+        esc((live ? 'Not used on ' + classLabel(active) + ' (playing now): it has its own setting' : 'Own setting on ' + over.map(classLabel).join(', '))) +
+        ' <button class="link" data-act="scope" data-cls="' + target + '">Edit ' + esc(classLabel(target)) + '</button></span>';
+    }
+    if (!F.hasKey(ed.doc, ed.scope, key)) return '';
     return '<span class="ovr" title="Differs from All outputs"><span class="ovr-dot"></span><button class="link" data-act="reset" data-key="' + key + '">Reset</button></span>';
   }
 
@@ -1030,12 +1043,26 @@
     return html + '</div></section>';
   }
 
+  const VZ_LABELS = { off: 'Off', studio: 'Studio', room: 'Room', live: 'Live', warm: 'Warm' };
+  const VZ_IGNORED = ['speaker', 'other']; /* the engine turns it off there */
+
   function renderSpace(s, st) {
     const ed = s.editor;
     let html = '<section class="sec"><h2>Stereo and loudness</h2><div class="card rows">';
     html += sliderRow(ed, st, 'width', 'Stereo width', '100% leaves it unchanged, 0% is mono. Above 100%, bass stays centred.');
+    const vzIgnored = VZ_IGNORED.includes(ed.scope);
+    if (vzIgnored) {
+      html += '<div class="row"><div class="row-head"><span class="row-label">Virtualizer</span></div>' +
+        '<p class="hint">For headphones only: ' + esc(classLabel(ed.scope)) + ' always plays without it.</p></div>';
+    } else {
+      html += segRow(ed, st, 'virtualizer', 'Virtualizer', VZ_LABELS,
+        'For headphones: plays the music through two virtual speakers in front of you. Studio: a dry, treated room, speakers at ±45°. Room: a living room, speakers at ±30°. Live: the same room with more of its sound. Warm: Live with the darker tone of a real speaker in front of you. Replaces crossfeed while on; works at 44.1 and 48 kHz.' +
+        (ed.scope ? '' : ' The phone speaker ignores it.'));
+    }
     html += segRow(ed, st, 'crossfeed', 'Crossfeed', { off: 'Off', default: 'Default', cmoy: 'Cmoy', jmeier: 'Jmeier' },
-      'For headphones: blends a little of each channel into the other, like speakers in a room. Default and Cmoy are mild, Jmeier is strongest.');
+      !vzIgnored && st.virtualizer && st.virtualizer !== 'off'
+        ? 'Used only where the virtualizer can’t run (sample rates other than 44.1 and 48 kHz).'
+        : 'For headphones: blends a little of each channel into the other, like speakers in a room. Default and Cmoy are mild, Jmeier is strongest.');
     html += sliderRow(ed, st, 'loudness', 'Loudness', 'Adds bass and treble as the volume goes down.');
     return html + '</div></section>';
   }

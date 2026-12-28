@@ -61,5 +61,7 @@ with zipfile.ZipFile(out, "w") as z:
             add(z, full, os.path.relpath(full, mod))
     add(z, os.path.join(root, "engine", "build", "libovertone.so"), "system/vendor/lib/soundfx/libovertone.so")
     add(z, os.path.join(root, "LICENSE"), "LICENSE")
+    add(z, os.path.join(root, "NOTICE"), "NOTICE")
+    add(z, os.path.join(root, "LICENSES", "Apache-2.0.txt"), "LICENSES/Apache-2.0.txt")
 print("built", os.path.relpath(out, root), os.path.getsize(out), "bytes")
 PY

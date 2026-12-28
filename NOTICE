@@ -1,0 +1,17 @@
+Overtone includes third-party data.
+
+SADIE II database
+  Copyright 2018, University of York. Licensed under the Apache License, Version 2.0;
+  the full text is in LICENSES/Apache-2.0.txt.
+  https://www.york.ac.uk/sadie-project/database.html
+  Reference: C. Armstrong, L. Thresh, D. Murphy and G. Kearney, "A Perceptual Evaluation
+  of Individual and Non-Individual HRTFs: A Case Study of the SADIE II Database",
+  Applied Sciences 8(11), 2029 (2018), doi:10.3390/app8112029.
+
+  engine/data/hrtf.bin, which is compiled into libovertone.so, holds the headphone
+  virtualizer's filters. tools/make-hrtf.py computes them from the KU100 dummy head
+  (subject D1) responses in this database. The binaural room impulse responses at
+  +-45 degrees and the head-related impulse responses are modified: the bass below
+  150 Hz is replaced with a single arrival, the responses are equalised, truncated and
+  faded, and for the "room", "live" and "warm" presets they are combined with synthetic
+  room reflections and a synthetic reverberation tail.

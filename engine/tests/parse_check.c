@@ -30,10 +30,10 @@ int main(int argc, char **argv) {
             int bands = 0;
             for (int b = 0; b < OT_EQ_BANDS; b++) bands += s->eq[b].type != OT_BAND_OFF;
             printf("  %s profile=%s bypass=%d preamp=%.1f auto=%d hpf=%.0f bands=%d bass=%d/%.0f/%.1f "
-                   "vb=%.0f/%.2f width=%.2f xfeed=%d loud=%.2f lim=%d/%.1f\n",
+                   "vb=%.0f/%.2f width=%.2f xfeed=%d vz=%d loud=%.2f lim=%d/%.1f\n",
                    ot_class_name(i), s->profile, s->bypass, s->preamp_db, s->auto_preamp, s->hpf_hz,
                    bands, s->bass_mode, s->bass_freq, s->bass_gain, s->vb_cutoff, s->vb_amount, s->width,
-                   s->crossfeed, s->loudness, s->limiter_on, s->limiter_db);
+                   s->crossfeed, s->virtualizer, s->loudness, s->limiter_on, s->limiter_db);
         }
     }
     return bad;

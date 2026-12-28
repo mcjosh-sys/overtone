@@ -1,5 +1,18 @@
 # Changelog
 
+### Unreleased
+- **Headphone virtualizer:** `virtualizer=studio|room|live|warm` plays the music through two
+  virtual speakers in a room, using measured responses of a KU100 dummy head from the
+  SADIE II database (University of York, Apache-2.0). Studio is the measured, treated
+  listening room with speakers at ±45°; Room is a synthetic living room with speakers at
+  ±30°; Live is that room with more reflective walls and more room sound; Warm is Live with
+  the darker tone a real speaker in front of you has. Studio, Room and Live keep centred
+  sound at its original tone, and all four play it at the same level. It runs at 44.1 and
+  48 kHz (crossfeed covers other rates), adds 10.7 ms of latency, and fades in and out when
+  switched. Immersive turns on Live for headphones and Bluetooth. The speaker and other outputs ignore it, even when a
+  profile's shared settings turn it on. The WebUI has a selector for it, and the status
+  shows when it runs.
+
 ### v0.1.1 (2026-12-28)
 - **Engine:** the biquad filters (EQ, bass shelf, loudness, high-pass) run on NEON with
   fused multiply-add, two filters per pass. The full chain takes about 45% less CPU on

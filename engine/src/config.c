@@ -60,6 +60,12 @@ void ot_config_default(ot_config *c) {
     }
 }
 
+static const char *const k_vz_names[OT_VZ_COUNT] = {"off", "studio", "room", "live", "warm"};
+
+const char *ot_vz_name(int preset) {
+    return preset >= 0 && preset < OT_VZ_COUNT ? k_vz_names[preset] : "?";
+}
+
 static float clampf(float v, float lo, float hi) {
     if (!(v == v)) return lo; /* NaN */
     return v < lo ? lo : (v > hi ? hi : v);
@@ -163,6 +169,9 @@ static int apply_key(ot_settings *s, const char *k, char *v) {
     } else if (strcmp(k, "crossfeed") == 0) {
         if ((i = pick(v, xfeeds, 4)) < 0) return 0;
         s->crossfeed = i;
+    } else if (strcmp(k, "virtualizer") == 0) {
+        if ((i = pick(v, k_vz_names, OT_VZ_COUNT)) < 0) return 0;
+        s->virtualizer = i;
     } else if (strcmp(k, "loudness") == 0) {
         if (!num(v, &x)) return 0;
         s->loudness = clampf(x, 0.0f, 100.0f) / 100.0f;
@@ -230,6 +239,10 @@ int ot_config_parse(char *text, ot_config *out, char *err, size_t errlen) {
             return -1;
         }
     }
+    /* The virtualizer's filters are for headphones: on loudspeakers they colour the sound and
+     * add a second room, so the speaker and other outputs ignore it. */
+    c.cls[OT_CLASS_SPEAKER].virtualizer = OT_VZ_OFF;
+    c.cls[OT_CLASS_OTHER].virtualizer = OT_VZ_OFF;
     *out = c;
     return 0;
 }

@@ -182,14 +182,14 @@ static int format_instance(char *out, size_t cap, ot_effect *e) {
     return snprintf(out, cap,
                     "session=%d io=%d state=%s class=%s profile=%s rate=%u fmt=%s dev=0x%x "
                     "vol=%.3f peak_in_db=%.1f peak_out_db=%.1f gr_db=%.1f clips=%u cpu_pct=%.2f "
-                    "blocks=%u seq=%u",
+                    "blocks=%u seq=%u vz=%s",
                     e->session, e->io, (st >= 0 && st <= 2) ? states[st] : "?",
                     ot_class_name(atomic_load(&e->cls)), profile, atomic_load(&e->rate),
                     fmt_name(atomic_load(&e->format)), atomic_load(&e->device),
                     (vl > vr ? vl : vr) / 16777216.0, db(load_peak(&e->peak_in)),
                     db(load_peak(&e->peak_out)), load_peak(&e->gr), atomic_load(&e->clips),
                     100.0f * load_peak(&e->cpu), atomic_load(&e->blocks),
-                    atomic_load(&e->param_seq));
+                    atomic_load(&e->param_seq), ot_vz_name(atomic_load(&e->vz)));
 }
 
 void ot_dump_instance(int fd, ot_effect *e) {

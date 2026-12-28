@@ -173,6 +173,8 @@ output, .m-val, .band-f, .kv span:last-child, .inst-foot, .num-in { font-variant
 
 .ovr { display: inline-flex; align-items: center; gap: 4px; }
 .ovr-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); flex: none; display: inline-block; }
+.ovr-other { display: block; flex-basis: 100%; order: 9; color: var(--dim); font-size: 12px; line-height: 1.35; margin-top: 2px; }
+.ovr-other.live { color: var(--amber); }
 
 input[type="range"] {
   -webkit-appearance: none;
