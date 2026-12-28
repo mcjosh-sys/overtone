@@ -760,6 +760,11 @@ static void test_config(void) {
         CHECK(parse("[headphone]\nvirtualizer=studio\n", &c2, err) == 0 &&
                   c2.cls[OT_CLASS_HEADPHONE].virtualizer == OT_VZ_STUDIO, "virtualizer=studio");
         CHECK(parse("[headphone]\nvirtualizer=hall\n", &c2, err) != 0, "unknown virtualizer rejected");
+        CHECK(parse("[speaker]\nvirtualizer=room\n[other]\nvirtualizer=room\n[bluetooth]\nvirtualizer=room\n"
+                    "[sco]\nvirtualizer=studio\n", &c2, err) == 0 &&
+                  c2.cls[OT_CLASS_SPEAKER].virtualizer == OT_VZ_OFF && c2.cls[OT_CLASS_OTHER].virtualizer == OT_VZ_OFF &&
+                  c2.cls[OT_CLASS_BLUETOOTH].virtualizer == OT_VZ_ROOM && c2.cls[OT_CLASS_SCO].virtualizer == OT_VZ_STUDIO,
+              "virtualizer: headphone outputs only");
     }
     near(hp->preamp_db, -24.0f, 0, "preamp clamped");
     near(hp->loudness, 1.0f, 0, "loudness clamped");

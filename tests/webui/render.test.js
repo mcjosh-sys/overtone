@@ -230,6 +230,20 @@ test('virtualizer: selector in the editor, crossfeed hint follows it, live card 
   assert.ok(!A.renderLive(A.state).includes('Virtualizer'));
 });
 
+test('virtualizer: the speaker scope says it is headphones only, All outputs says the speaker ignores it', async () => {
+  await fresh({ user: { v: 'name=V\ndescription=x\nvirtualizer=room\n' } });
+  await A.openEditor('v');
+  A.state.tab = 'profiles';
+  let page = html(A.viewRegions(A.state));
+  assert.ok(page.includes('data-key="virtualizer" data-value="room" aria-pressed="true"'), 'selector in All outputs');
+  assert.ok(page.includes('The phone speaker ignores it.'), 'All outputs hint');
+  A.state.editor.scope = 'speaker';
+  page = html(A.viewRegions(A.state));
+  assert.ok(!page.includes('data-key="virtualizer"'), 'no selector for the speaker');
+  assert.ok(page.includes('For headphones only: Speaker always plays without it.'), 'speaker note');
+  assert.ok(!page.includes('Used only where the virtualizer'), 'normal crossfeed hint on the speaker');
+});
+
 test('All outputs: a setting an output overrides says so, loudest for the output playing', async () => {
   await fresh({ user: { imm: 'name=Imm\ndescription=x\nvirtualizer=off\n\n[bluetooth]\nvirtualizer=room\n' }, assign: { bluetooth: 'imm' } });
   await A.openEditor('imm');

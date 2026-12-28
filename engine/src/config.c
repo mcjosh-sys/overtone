@@ -239,6 +239,10 @@ int ot_config_parse(char *text, ot_config *out, char *err, size_t errlen) {
             return -1;
         }
     }
+    /* The virtualizer's filters are for headphones: on loudspeakers they colour the sound and
+     * add a second room, so the speaker and other outputs ignore it. */
+    c.cls[OT_CLASS_SPEAKER].virtualizer = OT_VZ_OFF;
+    c.cls[OT_CLASS_OTHER].virtualizer = OT_VZ_OFF;
     *out = c;
     return 0;
 }

@@ -1044,15 +1044,23 @@
   }
 
   const VZ_LABELS = { off: 'Off', studio: 'Studio', room: 'Room' };
+  const VZ_IGNORED = ['speaker', 'other']; /* the engine turns it off there */
 
   function renderSpace(s, st) {
     const ed = s.editor;
     let html = '<section class="sec"><h2>Stereo and loudness</h2><div class="card rows">';
     html += sliderRow(ed, st, 'width', 'Stereo width', '100% leaves it unchanged, 0% is mono. Above 100%, bass stays centred.');
-    html += segRow(ed, st, 'virtualizer', 'Virtualizer', VZ_LABELS,
-      'For headphones: plays the music through two virtual speakers in front of you. Studio is a dry, treated room with speakers at ±45°; Room is a livelier living room with speakers at ±30°. Replaces crossfeed while on; works at 44.1 and 48 kHz.');
+    const vzIgnored = VZ_IGNORED.includes(ed.scope);
+    if (vzIgnored) {
+      html += '<div class="row"><div class="row-head"><span class="row-label">Virtualizer</span></div>' +
+        '<p class="hint">For headphones only: ' + esc(classLabel(ed.scope)) + ' always plays without it.</p></div>';
+    } else {
+      html += segRow(ed, st, 'virtualizer', 'Virtualizer', VZ_LABELS,
+        'For headphones: plays the music through two virtual speakers in front of you. Studio is a dry, treated room with speakers at ±45°; Room is a livelier living room with speakers at ±30°. Replaces crossfeed while on; works at 44.1 and 48 kHz.' +
+        (ed.scope ? '' : ' The phone speaker ignores it.'));
+    }
     html += segRow(ed, st, 'crossfeed', 'Crossfeed', { off: 'Off', default: 'Default', cmoy: 'Cmoy', jmeier: 'Jmeier' },
-      st.virtualizer && st.virtualizer !== 'off'
+      !vzIgnored && st.virtualizer && st.virtualizer !== 'off'
         ? 'Used only where the virtualizer can’t run (sample rates other than 44.1 and 48 kHz).'
         : 'For headphones: blends a little of each channel into the other, like speakers in a room. Default and Cmoy are mild, Jmeier is strongest.');
     html += sliderRow(ed, st, 'loudness', 'Loudness', 'Adds bass and treble as the volume goes down.');

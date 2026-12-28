@@ -55,7 +55,7 @@ one.
 | `vb_amount` | %, 0 to 100 | `0` | Virtual bass level |
 | `width` | %, 0 to 200 | `100` | Stereo width. 100 = unchanged, 0 = mono. Above 100, bass below ~200 Hz stays centred |
 | `crossfeed` | `off`, `default`, `cmoy`, `jmeier` | `off` | Headphone crossfeed (Bauer stereophonic-to-binaural): 700 Hz/4.5 dB, 700 Hz/6 dB, 650 Hz/9.5 dB |
-| `virtualizer` | `off`, `studio`, `room` | `off` | Headphone virtualizer: two virtual speakers in a room, from measured KU100 dummy-head responses (SADIE II). `studio`: the measured, treated listening room, speakers at ±45°. `room`: a synthetic living room, speakers at ±30°. Adds 10.7 ms of latency while on. Runs at 44.1 and 48 kHz; at other rates `crossfeed` applies instead |
+| `virtualizer` | `off`, `studio`, `room` | `off` | Headphone virtualizer: two virtual speakers in a room, from measured KU100 dummy-head responses (SADIE II). `studio`: the measured, treated listening room, speakers at ±45°. `room`: a synthetic living room, speakers at ±30°. Adds 10.7 ms of latency while on. Runs at 44.1 and 48 kHz; at other rates `crossfeed` applies instead. Headphone outputs only: `[speaker]` and `[other]` ignore it |
 | `loudness` | %, 0 to 100 | `0` | Volume-dependent bass and treble lift: more as the volume goes down |
 | `limiter` | dBFS, -12 to 0, or `off` | `-1` | Look-ahead peak limiter ceiling (1.5 ms look-ahead) |
 | `name` | text | | Display name |
