@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 #include "effect_abi.h"
+#include "overtone.h" /* OT_VERSION */
 
 #ifndef OT_DIR
 #error "build with -DOT_DIR=<scratch dir> (engine/tests/run.sh)"
@@ -206,7 +207,7 @@ static void test_control(void) {
     char st[4096];
     put_file("ping", "");
     CHECK(read_status(st, sizeof(st), "profile=hp"), "status after ping: %s", st);
-    CHECK(strstr(st, "engine=0.1.0\n") && strstr(st, "config_error=\n") && strstr(st, "enabled=1\n") &&
+    CHECK(strstr(st, "engine=" OT_VERSION "\n") && strstr(st, "config_error=\n") && strstr(st, "enabled=1\n") &&
               strstr(st, "class=headphone") && strstr(st, "instances=1\n") && strstr(st, "cpu_pct="),
           "status fields: %s", st);
 
