@@ -16,6 +16,11 @@ for t in host_test dsp_test; do
         src/*.c "tests/$t.c" -llog -lm -o "$OUT/$t"
     "./$OUT/$t"
 done
+# The scalar fallback of the NEON biquads.
+clang "${COMMON[@]}" -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -DOT_NO_NEON \
+    src/*.c tests/dsp_test.c -llog -lm -o "$OUT/dsp_test_scalar"
+echo "-- scalar dsp_test:"
+"./$OUT/dsp_test_scalar"
 
 NDK=../tools/ndk
 SYSROOT=$NDK/sysroot
@@ -25,7 +30,7 @@ if [ -f "$NDK/builtins/libclang_rt.builtins-arm-android.a" ]; then
     for t in host_test dsp_test; do
         OBJ=$(mktemp -d "$OUT/obj.XXXXXX")
         for f in src/*.c "tests/$t.c"; do
-            clang "${T[@]}" -march=armv7-a -mfpu=neon -mfloat-abi=softfp -mthumb -O2 -fPIE \
+            clang "${T[@]}" -march=armv7-a -mfpu=neon-vfpv4 -mfloat-abi=softfp -mthumb -O2 -fPIE \
                 -fno-math-errno "${COMMON[@]}" -c "$f" -o "$OBJ/$(basename "$f" .c).o"
         done
         clang "${T[@]}" -fuse-ld=lld -nostdlib -pie "$LIBDIR/crtbegin_dynamic.o" "$OBJ"/*.o \

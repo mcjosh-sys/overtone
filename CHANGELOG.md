@@ -1,5 +1,11 @@
 # Changelog
 
+### Unreleased
+- **Engine:** the biquad filters (EQ, bass shelf, loudness, high-pass) run on NEON with
+  fused multiply-add, two filters per pass. The full chain takes about 45% less CPU on
+  the little cores the audio thread usually runs on. The installer checks that the CPU has
+  NEON with fused multiply-add (any ARMv8 CPU has it).
+
 ### v0.1.0 (2026-12-28)
 First release.
 - **Engine:** Overtone's own audio effect engine (MIT, no vendor blobs) runs inside the

@@ -368,6 +368,86 @@ static void test_denormals(void) {
           "states should flush to zero in silence");
 }
 
+static void noise(float *x, int n, float amp, unsigned *seed) {
+    for (int i = 0; i < 2 * n; i++) {
+        *seed = *seed * 1664525u + 1013904223u;
+        x[i] = amp * (float)((int)(*seed >> 8) - (1 << 23)) / (float)(1 << 23);
+    }
+}
+
+/* The biquad cascade (which pairs sections on NEON) against a double-precision run of
+ * the same coefficients, for odd and even section counts, and the same input split
+ * into odd-sized blocks must give bit-identical output. */
+static void test_cascade(void) {
+    enum { LEN = 9600 };
+    static float in[LEN * 2], out[LEN * 2];
+    for (int bands = 9; bands <= 10; bands++) {
+        ot_settings s = plain();
+        for (int i = 0; i < bands; i++)
+            s.eq[i] = (ot_band){i % 3 == 0 ? OT_BAND_LOWSHELF : (i % 3 == 1 ? OT_BAND_PEAK : OT_BAND_HIGHSHELF),
+                                40.0f * powf(1.9f, (float)i), (i & 1) ? 4.0f : -3.0f, 0.8f + 0.3f * (float)i};
+        setup(&s, FS);
+        CHECK(g_d.n_eq == bands, "%d bands active", bands);
+        unsigned seed = 7;
+        noise(in, LEN, 0.25f, &seed);
+
+        /* Double reference with the engine's own (float) coefficients. */
+        double z1[OT_EQ_BANDS][2] = {{0}}, z2[OT_EQ_BANDS][2] = {{0}}, err = 0, pk = 0;
+        memcpy(out, in, sizeof(in));
+        ot_dsp_process(&g_d, out, LEN);
+        for (int i = 0; i < LEN; i++)
+            for (int ch = 0; ch < 2; ch++) {
+                double v = in[2 * i + ch];
+                for (int k = 0; k < bands; k++) {
+                    const ot_bq_coef *c = &g_d.eq_c[g_d.eq_map[k]];
+                    const double y = c->b0 * v + z1[k][ch];
+                    z1[k][ch] = c->b1 * v - c->a1 * y + z2[k][ch];
+                    z2[k][ch] = c->b2 * v - c->a2 * y;
+                    v = y;
+                }
+                err = fmax(err, fabs(out[2 * i + ch] - v));
+                pk = fmax(pk, fabs(v));
+            }
+        CHECK(err < pk * 3e-4, "%d-section cascade off the double reference by %.1f dB", bands,
+              20.0 * log10(err / pk));
+
+        /* Same input, odd block sizes. */
+        static float split[LEN * 2];
+        memcpy(split, in, sizeof(in));
+        setup(&s, FS);
+        const int sizes[] = {1, 2, 3, 37, 255, 256, 257, 1000};
+        int pos = 0, j = 0;
+        while (pos < LEN) {
+            int n = sizes[j++ % 8];
+            if (n > LEN - pos) n = LEN - pos;
+            ot_dsp_process(&g_d, split + 2 * pos, n);
+            pos += n;
+        }
+        CHECK(memcmp(split, out, sizeof(out)) == 0, "%d sections: output depends on block size", bands);
+    }
+
+    /* The whole static chain (EQ, shelf, loudness, high-pass) split into blocks. */
+    ot_settings s = plain();
+    for (int i = 0; i < 4; i++) s.eq[i] = (ot_band){OT_BAND_PEAK, 100.0f * (float)(i + 1), 3.0f, 1.0f};
+    s.bass_mode = OT_BASS_SHELF;
+    s.bass_gain = 5.0f;
+    s.loudness = 0.7f;
+    s.hpf_hz = 60.0f;
+    unsigned seed = 11;
+    noise(in, LEN, 0.25f, &seed);
+    memcpy(out, in, sizeof(in));
+    setup(&s, FS);
+    ot_dsp_set_volume(&g_d, 0.2f);
+    ot_dsp_process(&g_d, out, LEN);
+    setup(&s, FS);
+    ot_dsp_set_volume(&g_d, 0.2f);
+    for (int pos = 0, n = 1; pos < LEN; pos += n, n = n * 3 % 509 + 1) {
+        if (n > LEN - pos) n = LEN - pos;
+        ot_dsp_process(&g_d, in + 2 * pos, n);
+    }
+    CHECK(memcmp(in, out, sizeof(out)) == 0, "full chain: output depends on block size");
+}
+
 /* Every block at its limit, noise at 0 dBFS, several rates: finite and under the ceiling. */
 static void test_stress(void) {
     const float rates[] = {44100.0f, 48000.0f, 96000.0f, 192000.0f};
@@ -595,6 +675,7 @@ int main(void) {
     test_loudness();
     test_bypass_fade();
     test_denormals();
+    test_cascade();
     test_stress();
     test_config();
     test_classes();
