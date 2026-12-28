@@ -230,6 +230,23 @@ test('virtualizer: selector in the editor, crossfeed hint follows it, live card 
   assert.ok(!A.renderLive(A.state).includes('Virtualizer'));
 });
 
+test('All outputs: a setting an output overrides says so, loudest for the output playing', async () => {
+  await fresh({ user: { imm: 'name=Imm\ndescription=x\nvirtualizer=off\n\n[bluetooth]\nvirtualizer=room\n' }, assign: { bluetooth: 'imm' } });
+  await A.openEditor('imm');
+  A.state.tab = 'profiles';
+  A.state.editor.scope = null;
+  A.state.status = Object.assign({}, A.state.status, { active_class: 'bluetooth' });
+  let page = html(A.viewRegions(A.state));
+  assert.ok(page.includes('class="ovr-other live">Not used on Bluetooth (playing now): it has its own setting'), 'live note');
+  assert.ok(page.includes('data-act="scope" data-cls="bluetooth">Edit Bluetooth</button>'), 'jump to Bluetooth');
+  A.state.status = Object.assign({}, A.state.status, { active_class: 'speaker' });
+  page = html(A.viewRegions(A.state));
+  assert.ok(/class="ovr-other">Own setting on [^<]*Bluetooth/.test(page), 'quiet note when another output plays');
+  A.state.editor.scope = 'bluetooth';
+  page = html(A.viewRegions(A.state));
+  assert.ok(!page.includes('ovr-other'), 'no note inside an output');
+});
+
 test('band edits: graphic slot, type change, clear, per-output flatten', async () => {
   const mock = await fresh();
   await A.openEditor('night');

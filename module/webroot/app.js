@@ -974,7 +974,19 @@
   }
 
   function ovrMark(ed, key) {
-    if (!ed.scope || !F.hasKey(ed.doc, ed.scope, key)) return '';
+    if (!ed.scope) {
+      // Editing All outputs: say which outputs keep their own value, since a change here
+      // doesn't reach them. Lead with the output that's playing.
+      const over = F.CLASSES.filter(c => F.hasKey(ed.doc, c, key));
+      if (!over.length) return '';
+      const active = S.status && S.status.active_class;
+      const target = over.includes(active) ? active : over[0];
+      const live = target === active;
+      return '<span class="ovr-other' + (live ? ' live' : '') + '">' +
+        esc((live ? 'Not used on ' + classLabel(active) + ' (playing now): it has its own setting' : 'Own setting on ' + over.map(classLabel).join(', '))) +
+        ' <button class="link" data-act="scope" data-cls="' + target + '">Edit ' + esc(classLabel(target)) + '</button></span>';
+    }
+    if (!F.hasKey(ed.doc, ed.scope, key)) return '';
     return '<span class="ovr" title="Differs from All outputs"><span class="ovr-dot"></span><button class="link" data-act="reset" data-key="' + key + '">Reset</button></span>';
   }
 
