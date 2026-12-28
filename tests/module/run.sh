@@ -228,6 +228,20 @@ assert any(\"rejected\" in w for w in d[\"warnings\"])'"
 run_cli_tests dash /data/data/com.termux/files/usr/bin
 run_cli_tests /system/bin/sh /system/bin
 
+# ---------- release metadata ----------
+python3 - "$M/module.prop" "$ROOT/update.json" "$ROOT/CHANGELOG.md" <<'PY' || fail "release metadata out of step (run tools/build-module.sh, add a CHANGELOG entry)"
+import json, re, sys
+props = dict(l.rstrip("\n").split("=", 1) for l in open(sys.argv[1]) if "=" in l)
+u = json.load(open(sys.argv[2]))
+v, code = props["version"], int(props["versionCode"])
+assert re.fullmatch(r"v\d+\.\d+\.\d+", v), v
+assert props["updateJson"] == "https://raw.githubusercontent.com/mcjosh-sys/overtone/main/update.json"
+assert u["version"] == v and u["versionCode"] == code, (u, v, code)
+assert u["zipUrl"] == "https://github.com/mcjosh-sys/overtone/releases/download/%s/Overtone-%s.zip" % (v, v), u["zipUrl"]
+assert u["changelog"] == "https://raw.githubusercontent.com/mcjosh-sys/overtone/main/CHANGELOG.md"
+assert ("### %s " % v) in open(sys.argv[3]).read(), "no CHANGELOG entry for " + v
+PY
+
 for f in "$M"/*.sh "$M"/common/*.sh "$M"/system/bin/overtone; do
     /system/bin/sh -n "$f" || fail "syntax: $f"
 done
