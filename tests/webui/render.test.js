@@ -205,6 +205,31 @@ test('class-scoped edits go into that section; reset removes them', async () => 
   assert.ok(!t.includes('[headphone]'), t);
 });
 
+test('virtualizer: selector in the editor, crossfeed hint follows it, live card shows it', async () => {
+  const mock = await fresh();
+  await A.openEditor('balanced');
+  A.state.editor.scope = 'headphone';
+  A.state.tab = 'profiles';
+  let page = html(A.viewRegions(A.state));
+  assert.ok(page.includes('data-key="virtualizer" data-value="room"'), 'room button');
+  assert.ok(page.includes('Studio') && page.includes('Room'));
+  assert.ok(!page.includes('Used only where the virtualizer'), 'normal crossfeed hint while off');
+  A.setKey('virtualizer', 'room');
+  await A.flushSave();
+  assert.ok(/\[headphone\]\nvirtualizer=room\n$/.test(lastSave(mock).text), lastSave(mock).text);
+  page = html(A.viewRegions(A.state));
+  assert.ok(page.includes('data-key="virtualizer" data-value="room" aria-pressed="true"'), 'room pressed');
+  assert.ok(page.includes('Used only where the virtualizer'), 'crossfeed hint explains the fallback');
+  A.state.status = Object.assign({}, A.state.status, {
+    engine: { loaded: true, version: '0.2.0', pid: 1, uptime_s: 1, config_error: '' },
+    instances: [{ session: 1, class: 'headphone', profile: 'balanced', rate: 48000, volume: 1, peak_in_db: -6,
+      peak_out_db: -6, gr_db: 0, clips: 0, cpu_pct: 1.2, virtualizer: 'room' }],
+  });
+  assert.ok(A.renderLive(A.state).includes('Virtualizer: Room'));
+  A.state.status.instances[0].virtualizer = 'off';
+  assert.ok(!A.renderLive(A.state).includes('Virtualizer'));
+});
+
 test('band edits: graphic slot, type change, clear, per-output flatten', async () => {
   const mock = await fresh();
   await A.openEditor('night');

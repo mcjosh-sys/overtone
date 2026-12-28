@@ -128,12 +128,13 @@ run_cli_tests() {
         "$T/parse_check" "$T/ctl/state.conf" > "$T/parsed" || fail "$tag $id: engine rejects: $(cat "$T/parsed")"
         [ "$(grep -c "profile=$id bypass=0" "$T/parsed")" = 5 ] || fail "$tag $id: not on all 5 classes"
         unknown=$(awk -F= '/^[ \t]*(#|\[|$)/ { next } { k = $1; gsub(/[ \t]/, "", k)
-            if (k !~ /^(name|description|bypass|preamp|auto_preamp|hpf|eq([1-9]|10)|bass|bass_freq|bass_gain|vb_cutoff|vb_amount|width|crossfeed|loudness|limiter)$/) print k }' "$f")
+            if (k !~ /^(name|description|bypass|preamp|auto_preamp|hpf|eq([1-9]|10)|bass|bass_freq|bass_gain|vb_cutoff|vb_amount|width|crossfeed|virtualizer|loudness|limiter)$/) print k }' "$f")
         [ -z "$unknown" ] || fail "$tag $id: unknown keys: $unknown"
         sections=$(grep -o '^\[[a-z]*\]' "$f" | tr -d '[]' | grep -v -x -E 'speaker|headphone|bluetooth|sco|other' || true)
         [ -z "$sections" ] || fail "$tag $id: unknown sections: $sections"
         grep -q '^name=' "$f" && grep -q '^description=' "$f" || fail "$tag $id: needs name and description"
     done
+    check "$tag immersive: virtualizer on headphones and bluetooth only" "O use immersive all > /dev/null && $T/parse_check $T/ctl/state.conf > $T/parsed && grep '  headphone ' $T/parsed | grep -q 'xfeed=1 vz=2' && grep '  bluetooth ' $T/parsed | grep -q 'vz=2' && grep '  speaker ' $T/parsed | grep -q 'vz=0'"
     check "$tag bass speaker: eq1 off in section" "O use bass all > /dev/null && $T/parse_check $T/ctl/state.conf | grep '  speaker ' | grep -q 'bands=2 bass=2'"
 
     out=$(O profiles --json)
@@ -202,7 +203,7 @@ config_seq=8
 config_error=line 3: bad value for "x"
 enabled=1
 inst0=session=12321 io=77 state=ready class=speaker profile=flat rate=48000 fmt=float dev=0x2 vol=0.435 peak_in_db=-60.0 peak_out_db=-61.0 gr_db=0.0 clips=0 cpu_pct=0.10 blocks=5 seq=8
-inst1=session=999 io=77 state=active class=bluetooth profile=bass rate=48000 fmt=float dev=0x80 vol=1.000 peak_in_db=-6.1 peak_out_db=-3.2 gr_db=1.5 clips=2 cpu_pct=0.60 blocks=50 seq=8
+inst1=session=999 io=77 state=active class=bluetooth profile=bass rate=48000 fmt=float dev=0x80 vol=1.000 peak_in_db=-6.1 peak_out_db=-3.2 gr_db=1.5 clips=2 cpu_pct=0.60 blocks=50 seq=8 vz=room
 instances=2
 S
     out=$(OVERTONE_HAL_PID=4242 O status --json)
@@ -211,9 +212,12 @@ S
 import json,sys; d=json.load(sys.stdin); e=d[\"engine\"]; i=d[\"instances\"]
 assert e==dict(loaded=True,version=\"0.1.0\",pid=4242,uptime_s=310,config_error=\"line 3: bad value for \\\"x\\\"\"), e
 assert d[\"active_class\"]==\"bluetooth\" and len(i)==2
-assert i[1]==dict(session=999,state=\"active\",**{\"class\":\"bluetooth\"},profile=\"bass\",device=\"0x80\",rate=48000,volume=1.0,peak_in_db=-6.1,peak_out_db=-3.2,gr_db=1.5,clips=2,cpu_pct=0.6), i[1]
+assert i[1]==dict(session=999,state=\"active\",**{\"class\":\"bluetooth\"},profile=\"bass\",device=\"0x80\",rate=48000,volume=1.0,peak_in_db=-6.1,peak_out_db=-3.2,gr_db=1.5,clips=2,cpu_pct=0.6,virtualizer=\"room\"), i[1]
+assert i[0][\"virtualizer\"] is None, i[0]
 assert any(\"rejected\" in w for w in d[\"warnings\"])'"
     check "$tag status text" "OVERTONE_HAL_PID=4242 O status | grep -q 'Session 999 (active): bluetooth, profile bass'"
+    check "$tag status text: virtualizer" "OVERTONE_HAL_PID=4242 O status | grep 'Session 999' | grep -q 'cpu 0.60%, virtualizer room\$'"
+    check "$tag status text: no virtualizer" "OVERTONE_HAL_PID=4242 O status | grep 'Session 12321' | grep -q 'cpu 0.10%\$'"
     OVERTONE_HAL_PID=4242 O use vocal > /dev/null
     check "$tag use defaults to the active class" "grep -q '^bluetooth=vocal\$' '$T/data/assign.conf'"
     out=$(OVERTONE_HAL_PID=4242 OVERTONE_LOADED=0 O status --json)

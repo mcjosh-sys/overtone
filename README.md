@@ -4,14 +4,15 @@ A sound enhancement module for the Xiaomi 11T Pro (vili) on Android 17 with APat
 a native effect engine that runs inside the phone's audio effect HAL, plus a
 frontend for profiles (bass, immersive, vocal and so on).
 
-Status: Phase 1 in progress. The engine and the module are built and tested; the
-first install on the device is next. See `docs/`.
+Status: v0.1 released and running on the device (engine, module, WebUI). In progress:
+the headphone virtualizer (v0.2). See `docs/` and `CHANGELOG.md`.
 
 ## Layout
 
 | Path | What |
 |---|---|
 | `engine/` | The effect library (C, armeabi-v7a), its build script and host tests |
+| `engine/data/hrtf.bin` | The headphone virtualizer's filters, compiled into the library (generated, see below) |
 | `module/` | The root module: install and boot scripts, the `overtone` CLI, the effects-config patcher, built-in profiles |
 | `module/webroot/` | The module's WebUI (KernelSU / APatch), local files only |
 | `tests/module/` | Patcher, CLI and profile tests (dash and the phone's `/system/bin/sh` + awk) |
@@ -19,6 +20,7 @@ first install on the device is next. See `docs/`.
 | `tools/build-module.sh` | Builds the engine, runs all tests, packs `dist/Overtone-<version>.zip` |
 | `tools/install-dryrun.sh` | Runs the installer against the live device into a scratch dir |
 | `tools/fetch-ndk-sysroot.py` | Fetches the ARM32 sysroot + builtins from the official NDK zip |
+| `tools/make-hrtf.py` | Generates `engine/data/hrtf.bin` from the SADIE II database |
 | `tools/spike.sh` | Phase 0 test harness: live bind mounts, no module |
 | `docs/config-format.md` | Settings, profile and status formats; the CLI contract |
 | `docs/options.md` | Options analysis that led to this design |
@@ -34,6 +36,16 @@ first install on the device is next. See `docs/`.
     tools/build-module.sh                          # all of the above, then dist/Overtone-<version>.zip
     tests/webui/preview.sh                         # WebUI preview with a fake CLI
 
+## Virtualizer filters
+
+`engine/data/hrtf.bin` is generated, and committed so builds don't need the dataset or
+numpy. To regenerate it (after changing `tools/make-hrtf.py`):
+
+1. Download `D1.zip` (KU100 dummy head, 117 MB) from the SADIE II database,
+   https://zenodo.org/records/12092466, and unzip it.
+2. `pkg install python-numpy python-scipy`
+3. `python3 tools/make-hrtf.py <unzipped dir>`: prints a summary per preset and rate.
+
 ## Releasing
 
 1. Bump `version` and `versionCode` in `module/module.prop`, and add a `CHANGELOG.md` entry.
@@ -45,3 +57,5 @@ first install on the device is next. See `docs/`.
 ## License
 
 MIT. `engine/include/effect_abi.h` transcribes Apache-2.0 AOSP headers (noted in the file).
+The virtualizer's filters are derived from the SADIE II database (University of York,
+Apache-2.0); see `NOTICE` and `LICENSES/Apache-2.0.txt`, both shipped in the module zip.

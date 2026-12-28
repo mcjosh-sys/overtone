@@ -822,6 +822,7 @@
         meter('In', i.peak_in_db) + meter('Out', i.peak_out_db) + meter('Limiter', i.gr_db, 'gr') +
         '<div class="inst-foot">' +
         (rate ? '<span>' + rate + '</span>' : '') + (vol ? '<span>' + vol + '</span>' : '') +
+        (i.virtualizer && i.virtualizer !== 'off' ? '<span>Virtualizer: ' + esc(VZ_LABELS[i.virtualizer] || i.virtualizer) + '</span>' : '') +
         '<span>CPU ' + (num(i.cpu_pct) !== null ? i.cpu_pct.toFixed(1) : '–') + '%</span>' +
         '<span class="' + (clips ? 'clip' : '') + '">' + (clips === 1 ? '1 clip' : clips + ' clips') + '</span>' +
         '</div></article>';
@@ -1030,12 +1031,18 @@
     return html + '</div></section>';
   }
 
+  const VZ_LABELS = { off: 'Off', studio: 'Studio', room: 'Room' };
+
   function renderSpace(s, st) {
     const ed = s.editor;
     let html = '<section class="sec"><h2>Stereo and loudness</h2><div class="card rows">';
     html += sliderRow(ed, st, 'width', 'Stereo width', '100% leaves it unchanged, 0% is mono. Above 100%, bass stays centred.');
+    html += segRow(ed, st, 'virtualizer', 'Virtualizer', VZ_LABELS,
+      'For headphones: plays the music through two virtual speakers in front of you. Studio is a dry, treated room with speakers at ±45°; Room is a livelier living room with speakers at ±30°. Replaces crossfeed while on; works at 44.1 and 48 kHz.');
     html += segRow(ed, st, 'crossfeed', 'Crossfeed', { off: 'Off', default: 'Default', cmoy: 'Cmoy', jmeier: 'Jmeier' },
-      'For headphones: blends a little of each channel into the other, like speakers in a room. Default and Cmoy are mild, Jmeier is strongest.');
+      st.virtualizer && st.virtualizer !== 'off'
+        ? 'Used only where the virtualizer can’t run (sample rates other than 44.1 and 48 kHz).'
+        : 'For headphones: blends a little of each channel into the other, like speakers in a room. Default and Cmoy are mild, Jmeier is strongest.');
     html += sliderRow(ed, st, 'loudness', 'Loudness', 'Adds bass and treble as the volume goes down.');
     return html + '</div></section>';
   }

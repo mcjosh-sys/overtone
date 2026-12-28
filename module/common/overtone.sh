@@ -282,9 +282,10 @@ cmd_status() {
                 printf "%s{\"session\":%s,\"state\":%s,\"class\":%s,\"profile\":%s,\"device\":%s,\"rate\":%s,", \
                     ((i > 1) ? "," : ""), num(field(l, "session")), js(field(l, "state")), js(field(l, "class")), \
                     js(field(l, "profile")), js(field(l, "dev")), num(field(l, "rate"))
-                printf "\"volume\":%s,\"peak_in_db\":%s,\"peak_out_db\":%s,\"gr_db\":%s,\"clips\":%s,\"cpu_pct\":%s}", \
+                printf "\"volume\":%s,\"peak_in_db\":%s,\"peak_out_db\":%s,\"gr_db\":%s,\"clips\":%s,\"cpu_pct\":%s,", \
                     num(field(l, "vol")), num(field(l, "peak_in_db")), num(field(l, "peak_out_db")), \
                     num(field(l, "gr_db")), num(field(l, "clips")), num(field(l, "cpu_pct"))
+                printf "\"virtualizer\":%s}", ((field(l, "vz") == "") ? "null" : js(field(l, "vz")))
             }
             printf "],\"warnings\":["
             for (i = 1; i <= nw; i++) printf "%s%s", ((i > 1) ? "," : ""), js(warns[i])
@@ -299,9 +300,11 @@ cmd_status() {
             printf "\n"
             for (i = 1; i <= ni; i++) {
                 l = inst[i]
-                printf "Session %s (%s): %s, profile %s, dev %s, in %s dB, out %s dB, limiter %s dB, cpu %s%%\n", \
+                vz = field(l, "vz")
+                printf "Session %s (%s): %s, profile %s, dev %s, in %s dB, out %s dB, limiter %s dB, cpu %s%%%s\n", \
                     field(l, "session"), field(l, "state"), field(l, "class"), field(l, "profile"), field(l, "dev"), \
-                    field(l, "peak_in_db"), field(l, "peak_out_db"), field(l, "gr_db"), field(l, "cpu_pct")
+                    field(l, "peak_in_db"), field(l, "peak_out_db"), field(l, "gr_db"), field(l, "cpu_pct"), \
+                    ((vz != "" && vz != "off") ? ", virtualizer " vz : "")
             }
             if (loaded && ni == 0) printf "Nothing playing through the engine\n"
             for (i = 1; i <= nw; i++) printf "! %s\n", warns[i]
