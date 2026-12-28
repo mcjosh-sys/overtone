@@ -49,6 +49,9 @@ enum ot_bass_mode { OT_BASS_OFF, OT_BASS_SHELF, OT_BASS_VIRTUAL, OT_BASS_BOTH };
 
 enum ot_crossfeed { OT_XFEED_OFF, OT_XFEED_DEFAULT, OT_XFEED_CMOY, OT_XFEED_JMEIER };
 
+/* Headphone virtualizer presets; the numbers are the preset ids in data/hrtf.bin. */
+enum ot_virtualizer { OT_VZ_OFF, OT_VZ_STUDIO, OT_VZ_ROOM };
+
 typedef struct {
     uint8_t type; /* enum ot_band_type */
     float freq, gain, q;
@@ -65,6 +68,7 @@ typedef struct {
     float vb_cutoff, vb_amount; /* Hz, 0..1 */
     float width;                /* 0..2 */
     int crossfeed;
+    int virtualizer;  /* enum ot_virtualizer; replaces crossfeed when on */
     float loudness;   /* 0..1 */
     int limiter_on;
     float limiter_db; /* ceiling, dBFS */
@@ -83,8 +87,24 @@ void ot_config_default(ot_config *c);
 int ot_config_parse(char *text, ot_config *out, char *err, size_t errlen);
 int ot_class_for_device(uint32_t device);
 const char *ot_class_name(int cls);
+const char *ot_vz_name(int preset); /* "off", "studio", "room" */
 
 /* ---- DSP (dsp.c) ---- */
+
+/* Virtualizer convolution (vz.c): blocks of OT_VZ_B frames, which is also its latency. */
+#define OT_VZ_B 512
+#define OT_VZ_N (2 * OT_VZ_B)                    /* FFT size */
+#define OT_VZ_STRIDE ((OT_VZ_B + 1 + 3) & ~3)    /* OT_VZ_B + 1 bins, padded to a multiple of 4 */
+#define OT_VZ_GROUPS (OT_VZ_STRIDE / 4)
+#define OT_VZ_MAXP (10240 / OT_VZ_B)             /* partitions: filters up to 10240 taps */
+
+typedef struct {
+    int preset, rate, parts, taps;
+    const void *src;   /* the four filters in the embedded data: LL, LR, RL, RR */
+    const float *spec; /* spectra scaled by 1/N, interleaved for the multiply-accumulate:
+                        * [partition][bin group][filter LL LR RL RR][re, im][4 bins] */
+} ot_vz_table;
+
 
 typedef struct {
     float b0, b1, b2, a1, a2;
@@ -126,6 +146,18 @@ typedef struct {
     ot_bq_coef vb_in_c[2]; ot_bq_state vb_in_s[2];   /* HP 20 Hz + LP cutoff */
     ot_bq_coef vb_out_c[2]; ot_bq_state vb_out_s[2]; /* HP cutoff + LP 5x cutoff */
 
+    /* virtualizer: vz_next is what the settings ask for, vz_tab what runs; a change fades
+     * out, switches and fades in. Wet output is OT_VZ_B frames late. */
+    const ot_vz_table *vz_tab, *vz_next;
+    float vz_mix, vz_step; /* 0 = dry, 1 = wet */
+    int vz_pos, vz_head;   /* frames into the current block; newest delay-line slot */
+    float vz_in[2][OT_VZ_N];  /* previous and current input block, per channel */
+    float vz_out[2][OT_VZ_B]; /* wet output of the last block */
+    /* input spectra, newest at vz_head: [slot][bin group][channel L, R][re, im][4 bins] */
+    float vz_fdl[OT_VZ_MAXP][OT_VZ_GROUPS][16];
+    float vz_acc[OT_VZ_GROUPS][16]; /* output spectra, same layout (ears for channels) */
+    float vz_tmp[OT_VZ_N];          /* FFT scratch */
+
     /* look-ahead limiter: delay line + sliding minimum of the gain each frame needs */
     int lim_on; float lim_ceiling;
     int lim_len, lim_pos;
@@ -151,6 +183,16 @@ void ot_dsp_process(ot_dsp *d, float *lr, int frames);
 float ot_dsp_take_gr_db(ot_dsp *d);
 /* Combined magnitude of the static filters (EQ, bass shelf, HPF) at freq, in dB. */
 float ot_dsp_response_db(const ot_dsp *d, float freq);
+
+/* Builds the virtualizer's filter spectra once; call off the audio thread. */
+void ot_vz_tables_init(void);
+/* Table for a preset at a sample rate, or NULL (off, unsupported rate, not built). */
+const ot_vz_table *ot_vz_find(int preset, int rate);
+/* Copies up to max taps of filter f (0..3: LL, LR, RL, RR); returns the count. */
+int ot_vz_copy_filter(const ot_vz_table *t, int f, float *out, int max);
+/* Starts the virtualizer in the state vz_next asks for, without a fade. */
+void ot_vz_reset(ot_dsp *d);
+void ot_vz_run(ot_dsp *d, float *x, int n);
 
 /* ---- effect instance (effect.c) ---- */
 
@@ -180,6 +222,7 @@ typedef struct ot_effect {
     _Atomic uint32_t cpu;     /* float bits, share of real time (0..1), smoothed */
     _Atomic uint32_t clips;
     _Atomic int cls;          /* active output class */
+    _Atomic int vz;           /* running virtualizer preset (0 = off) */
     _Atomic uint32_t param_seq;
     char profile[OT_NAME_LEN]; /* written by the audio thread; status reads may tear harmlessly */
 

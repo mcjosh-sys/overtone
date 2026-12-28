@@ -2,7 +2,7 @@
  * Overtone DSP chain (interleaved stereo float, in place):
  *
  *   preamp -> EQ bands -> bass shelf -> loudness -> virtual bass -> high-pass
- *          -> width -> crossfeed -> look-ahead limiter
+ *          -> width -> virtualizer (vz.c) or crossfeed -> look-ahead limiter
  *
  * The high-pass comes after virtual bass so the harmonics are generated from the
  * bass the high-pass then removes. Biquads are RBJ cookbook designs in transposed
@@ -392,6 +392,11 @@ void ot_dsp_configure(ot_dsp *d, const ot_settings *s, int global_enabled) {
         }
     }
 
+    /* Virtualizer: ot_vz_run fades between tables; unsupported rates leave it off. */
+    d->vz_next = ot_vz_find(s->virtualizer, (int)fs);
+    d->vz_step = (float)(1.0 / (FADE_S * fs));
+    if (d->active && !was_active) ot_vz_reset(d); /* the bypass fade covers the start */
+
     /* Limiter */
     d->lim_on = s->limiter_on;
     if (d->lim_on) limiter_design(d, prev_on.lim_on);
@@ -405,6 +410,7 @@ void ot_dsp_configure(ot_dsp *d, const ot_settings *s, int global_enabled) {
         /* First configuration after init: no fade, no preamp ramp. */
         d->wet = d->active ? 1.0f : 0.0f;
         d->pre_gain = d->pre_target;
+        ot_vz_reset(d);
         d->fresh = 0;
     }
 }
@@ -576,7 +582,8 @@ static void run_chain(ot_dsp *d, float *x, int n) {
     if (d->vb_on) run_virtual_bass(d, x, n);
     if (d->n_hpf) bq_pair(&d->hpf_c[0], &d->hpf_s[0], &d->hpf_c[1], &d->hpf_s[1], x, n);
     if (d->width_on) run_width(d, x, n);
-    if (d->xfeed_on) run_crossfeed(d, x, n);
+    if (d->vz_tab || d->vz_next) ot_vz_run(d, x, n);
+    else if (d->xfeed_on) run_crossfeed(d, x, n);
     if (d->lim_on) run_limiter(d, x, n);
 
     for (int i = 0; i < d->n_eq; i++) bq_flush(&d->eq_s[d->eq_map[i]]);

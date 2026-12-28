@@ -160,6 +160,8 @@ static int32_t fx_process(effect_handle_t self, audio_buffer_t *in, audio_buffer
     }
 
     atomic_fetch_add_explicit(&e->blocks, 1, memory_order_relaxed);
+    const ot_vz_table *vz = active && e->dsp.wet > 0.0f ? e->dsp.vz_tab : NULL;
+    atomic_store_explicit(&e->vz, vz ? vz->preset : OT_VZ_OFF, memory_order_relaxed);
     const float rate = (float)atomic_load_explicit(&e->rate, memory_order_relaxed);
     const float secs = rate > 0.0f ? (float)total / rate : 0.0f;
     const float fall = powf(10.0f, -secs); /* 20 dB/s */
@@ -332,6 +334,7 @@ static const struct effect_interface_s g_interface = {
 static int32_t lib_create(const effect_uuid_t *uuid, int32_t session, int32_t io,
                           effect_handle_t *pHandle) {
     if (uuid == NULL || pHandle == NULL || !uuid_eq(uuid, &g_descriptor.uuid)) return -EINVAL;
+    ot_vz_tables_init(); /* first call builds the virtualizer filters, here off the audio thread */
     ot_effect *e = calloc(1, sizeof(*e));
     if (e == NULL) return -ENOMEM;
     e->itfe = &g_interface;

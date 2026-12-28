@@ -60,6 +60,12 @@ void ot_config_default(ot_config *c) {
     }
 }
 
+static const char *const k_vz_names[] = {"off", "studio", "room"};
+
+const char *ot_vz_name(int preset) {
+    return preset >= 0 && preset < 3 ? k_vz_names[preset] : "?";
+}
+
 static float clampf(float v, float lo, float hi) {
     if (!(v == v)) return lo; /* NaN */
     return v < lo ? lo : (v > hi ? hi : v);
@@ -163,6 +169,9 @@ static int apply_key(ot_settings *s, const char *k, char *v) {
     } else if (strcmp(k, "crossfeed") == 0) {
         if ((i = pick(v, xfeeds, 4)) < 0) return 0;
         s->crossfeed = i;
+    } else if (strcmp(k, "virtualizer") == 0) {
+        if ((i = pick(v, k_vz_names, 3)) < 0) return 0;
+        s->virtualizer = i;
     } else if (strcmp(k, "loudness") == 0) {
         if (!num(v, &x)) return 0;
         s->loudness = clampf(x, 0.0f, 100.0f) / 100.0f;

@@ -448,6 +448,160 @@ static void test_cascade(void) {
     CHECK(memcmp(in, out, sizeof(out)) == 0, "full chain: output depends on block size");
 }
 
+/* ---- virtualizer ---- */
+
+enum { VZ_MAXTAPS = OT_VZ_MAXP * OT_VZ_B };
+static float g_vzf[4][VZ_MAXTAPS];
+
+static void vz_setup(int preset, float rate) {
+    ot_settings s = plain();
+    s.virtualizer = preset;
+    setup(&s, rate);
+}
+
+static void test_virtualizer(void) {
+    const int presets[] = {OT_VZ_STUDIO, OT_VZ_ROOM};
+    const float rates[] = {44100.0f, 48000.0f};
+    static float buf[(VZ_MAXTAPS + 4 * OT_VZ_B) * 2];
+    for (int pi = 0; pi < 2; pi++) {
+        for (int ri = 0; ri < 2; ri++) {
+            const int preset = presets[pi];
+            const float rate = rates[ri];
+            const ot_vz_table *t = ot_vz_find(preset, (int)rate);
+            CHECK(t != NULL, "table for preset %d at %.0f Hz", preset, rate);
+            if (t == NULL) continue;
+            CHECK(t->parts == (t->taps + OT_VZ_B - 1) / OT_VZ_B && t->parts <= OT_VZ_MAXP, "partitions");
+            for (int f = 0; f < 4; f++) CHECK(ot_vz_copy_filter(t, f, g_vzf[f], VZ_MAXTAPS) == t->taps, "copy");
+
+            /* Impulses into each input at a block-aligned and an unaligned position: the output
+             * is the two filters from that speaker, OT_VZ_B frames late, whatever the call sizes. */
+            const int frames = t->taps + 3 * OT_VZ_B;
+            const int offsets[] = {0, 1000 + 77};
+            for (int oi = 0; oi < 2; oi++) {
+                for (int in = 0; in < 2; in++) {
+                    vz_setup(preset, rate);
+                    CHECK(g_d.vz_tab == t && g_d.vz_mix == 1.0f, "starts wet");
+                    memset(buf, 0, sizeof(buf));
+                    buf[2 * offsets[oi] + in] = 1.0f;
+                    for (int pos = 0, n = 1; pos < frames; pos += n, n = n * 7 % 601 + 1) {
+                        if (n > frames - pos) n = frames - pos;
+                        ot_dsp_process(&g_d, buf + 2 * pos, n);
+                    }
+                    double err = 0, pk = 0;
+                    for (int i = 0; i < frames; i++) {
+                        const int k = i - OT_VZ_B - offsets[oi];
+                        for (int ear = 0; ear < 2; ear++) {
+                            const double want = k >= 0 && k < t->taps ? g_vzf[2 * in + ear][k] : 0.0;
+                            err = fmax(err, fabs(buf[2 * i + ear] - want));
+                            pk = fmax(pk, fabs(want));
+                        }
+                    }
+                    CHECK(err < 2e-5 * pk, "preset %d %.0f Hz: impulse into %d at %d off by %.1f dB", preset,
+                          rate, in, offsets[oi], 20.0 * log10(err / pk + 1e-30));
+                }
+            }
+        }
+    }
+
+    /* Noise against a direct 2x2 convolution in double (room, 48 kHz, first 3000 frames). */
+    const ot_vz_table *t = ot_vz_find(OT_VZ_ROOM, 48000);
+    if (t != NULL) {
+        enum { LEN = 3000 };
+        static float in[LEN * 2], out[LEN * 2];
+        for (int f = 0; f < 4; f++) ot_vz_copy_filter(t, f, g_vzf[f], VZ_MAXTAPS);
+        unsigned seed = 3;
+        noise(in, LEN, 0.3f, &seed);
+        memcpy(out, in, sizeof(in));
+        vz_setup(OT_VZ_ROOM, 48000.0f);
+        ot_dsp_process(&g_d, out, LEN);
+        double err = 0, pk = 0;
+        for (int i = OT_VZ_B; i < LEN; i++) {
+            const int n = i - OT_VZ_B;
+            for (int ear = 0; ear < 2; ear++) {
+                double y = 0;
+                for (int k = 0; k <= n && k < t->taps; k++)
+                    y += in[2 * (n - k)] * (double)g_vzf[ear][k] + in[2 * (n - k) + 1] * (double)g_vzf[2 + ear][k];
+                err = fmax(err, fabs(out[2 * i + ear] - y));
+                pk = fmax(pk, fabs(y));
+            }
+        }
+        CHECK(err < 1e-4 * pk, "noise vs direct convolution off by %.1f dB", 20.0 * log10(err / pk));
+
+        /* A centred source keeps its tone: third-octave power averages of the mono response
+         * stay near 0 dB from 100 Hz to 10 kHz. */
+        const float centres[] = {100, 250, 500, 1000, 2000, 4000, 8000, 10000};
+        float worst = 0;
+        for (int c = 0; c < 8; c++) {
+            double p = 0;
+            for (int j = -2; j <= 2; j++) {
+                const float f = centres[c] * powf(2.0f, (float)j / 15.0f);
+                vz_setup(OT_VZ_ROOM, 48000.0f);
+                double ph = 0;
+                sine(g_buf, SETTLE + MEAS, f, 0.25f, 0.25f, 48000.0f, &ph);
+                ot_dsp_process(&g_d, g_buf, SETTLE + MEAS);
+                const float a = goertzel(g_buf + 2 * SETTLE, MEAS, 0, f, 48000.0f);
+                p += (double)(a / 0.25f) * (a / 0.25f) / 5.0;
+            }
+            const float db = 10.0f * log10f((float)p);
+            if (fabsf(db) > fabsf(worst)) worst = db;
+            CHECK(fabsf(db) < 4.0f, "centre response at %.0f Hz: %+.1f dB", centres[c], db);
+        }
+        printf("virtualizer: centre response within %+.1f dB (third-octave averages)\n", worst);
+
+        /* Mono in: the direct sound is identical at both ears, the room isn't, so the
+         * difference between the ears carries some energy but well below the sum. */
+        memset(g_buf, 0, sizeof(g_buf));
+        seed = 5;
+        noise(g_buf, SETTLE, 0.3f, &seed);
+        for (int i = 0; i < SETTLE; i++) g_buf[2 * i + 1] = g_buf[2 * i];
+        vz_setup(OT_VZ_ROOM, 48000.0f);
+        ot_dsp_process(&g_d, g_buf, SETTLE);
+        double em = 0, es = 0;
+        for (int i = 4800; i < SETTLE; i++) {
+            const double m = g_buf[2 * i] + (double)g_buf[2 * i + 1], d = g_buf[2 * i] - (double)g_buf[2 * i + 1];
+            em += m * m;
+            es += d * d;
+        }
+        const double side_db = 10.0 * log10(es / em);
+        CHECK(side_db > -30.0 && side_db < -3.0, "mono in: ear difference %.1f dB re the sum", side_db);
+        printf("virtualizer: mono noise in, ear difference %.1f dB re the sum\n", side_db);
+    }
+
+    /* Switching: off fades to the exact dry signal; a preset change fades through dry. */
+    vz_setup(OT_VZ_STUDIO, 48000.0f);
+    ot_settings s = plain();
+    s.virtualizer = OT_VZ_OFF;
+    ot_dsp_configure(&g_d, &s, 1);
+    double ph = 0;
+    sine(g_buf, 4800, 700.0f, 0.4f, 0.2f, FS, &ph);
+    ot_dsp_process(&g_d, g_buf, 2400);
+    CHECK(g_d.vz_mix == 0.0f, "faded out after 50 ms (mix %.3f)", g_d.vz_mix);
+    ot_dsp_process(&g_d, g_buf + 2 * 2400, 2400);
+    CHECK(g_d.vz_tab == NULL, "switched off");
+    ph = 0;
+    sine(g_buf, 4800, 700.0f, 0.4f, 0.2f, FS, &ph);
+    float tmp[4800 * 2];
+    memcpy(tmp, g_buf, sizeof(tmp));
+    ot_dsp_process(&g_d, g_buf, 4800);
+    CHECK(memcmp(tmp, g_buf, sizeof(tmp)) == 0, "off is bit-exact dry");
+
+    vz_setup(OT_VZ_STUDIO, 48000.0f);
+    s.virtualizer = OT_VZ_ROOM;
+    ot_dsp_configure(&g_d, &s, 1);
+    float minmix = 1.0f;
+    for (int b = 0; b < 40; b++) {
+        ot_dsp_process(&g_d, g_buf, 120);
+        minmix = fminf(minmix, g_d.vz_mix);
+    }
+    CHECK(minmix == 0.0f && g_d.vz_mix == 1.0f && g_d.vz_tab == ot_vz_find(OT_VZ_ROOM, 48000),
+          "studio -> room fades through dry (min %.2f, now %.2f)", minmix, g_d.vz_mix);
+
+    /* Unsupported rate: no table, crossfeed (if set) takes over. */
+    s.crossfeed = OT_XFEED_DEFAULT;
+    setup(&s, 96000.0f);
+    CHECK(g_d.vz_next == NULL && g_d.vz_tab == NULL && g_d.xfeed_on, "96 kHz: virtualizer off, crossfeed on");
+}
+
 /* Every block at its limit, noise at 0 dBFS, several rates: finite and under the ceiling. */
 static void test_stress(void) {
     const float rates[] = {44100.0f, 48000.0f, 96000.0f, 192000.0f};
@@ -466,6 +620,7 @@ static void test_stress(void) {
     s.loudness = 1.0f;
     s.hpf_hz = 400.0f;
     s.limiter_db = -3.0f;
+    s.virtualizer = OT_VZ_ROOM; /* on at 44.1 and 48 kHz, no table at the others */
     unsigned seed = 1;
     for (int r = 0; r < 4; r++) {
         setup(&s, rates[r]);
@@ -515,6 +670,19 @@ static void bench(void) {
     double audio = blocks * 1920.0 / FS;
     printf("bench: every block on: %.1f us per 40 ms block, %.2f%% of one core\n",
            secs / blocks * 1e6, 100.0 * secs / audio);
+
+    const int vzs[] = {OT_VZ_STUDIO, OT_VZ_ROOM};
+    for (int v = 0; v < 2; v++) {
+        s.virtualizer = vzs[v];
+        setup(&s, FS);
+        ot_dsp_set_volume(&g_d, 0.3f);
+        clock_gettime(CLOCK_MONOTONIC, &t0);
+        for (int b = 0; b < blocks; b++) ot_dsp_process(&g_d, g_buf + (b % 8) * 1920 * 2, 1920);
+        clock_gettime(CLOCK_MONOTONIC, &t1);
+        secs = (double)(t1.tv_sec - t0.tv_sec) + (double)(t1.tv_nsec - t0.tv_nsec) * 1e-9;
+        printf("bench: with virtualizer %s instead of crossfeed: %.2f%% of one core\n",
+               v ? "room" : "studio", 100.0 * secs / audio);
+    }
 }
 
 /* ---- config ---- */
@@ -555,6 +723,7 @@ static void test_config(void) {
         "limiter=off\n"
         "[headphone]\n"
         "crossfeed=cmoy\n"
+        "virtualizer=room\n"
         "preamp=-40\n"
         "loudness=250\n"
         "limiter=5\n"
@@ -584,6 +753,14 @@ static void test_config(void) {
 
     const ot_settings *hp = &c.cls[OT_CLASS_HEADPHONE];
     CHECK(hp->crossfeed == OT_XFEED_CMOY, "crossfeed");
+    CHECK(hp->virtualizer == OT_VZ_ROOM, "virtualizer");
+    CHECK(sp->virtualizer == OT_VZ_OFF, "virtualizer off by default");
+    {
+        ot_config c2;
+        CHECK(parse("[headphone]\nvirtualizer=studio\n", &c2, err) == 0 &&
+                  c2.cls[OT_CLASS_HEADPHONE].virtualizer == OT_VZ_STUDIO, "virtualizer=studio");
+        CHECK(parse("[headphone]\nvirtualizer=hall\n", &c2, err) != 0, "unknown virtualizer rejected");
+    }
     near(hp->preamp_db, -24.0f, 0, "preamp clamped");
     near(hp->loudness, 1.0f, 0, "loudness clamped");
     CHECK(hp->limiter_on, "limiter on");
@@ -663,6 +840,7 @@ static void test_classes(void) {
 }
 
 int main(void) {
+    ot_vz_tables_init();
     test_identity();
     test_eq();
     test_hpf();
@@ -676,6 +854,7 @@ int main(void) {
     test_bypass_fade();
     test_denormals();
     test_cascade();
+    test_virtualizer();
     test_stress();
     test_config();
     test_classes();
