@@ -15,9 +15,15 @@ Each preset is four filters per sample rate, from each virtual speaker to each e
           reflections (image sources up to 60 ms) use the measured head responses (HRIRs)
           for their directions, followed by a diffuse tail with the head's own diffuse-field
           spectrum and interaural coherence
-Both are equalised so a centred (mono) source keeps its tonal balance: a third-octave
-smoothed correction makes the centre response flat, and the same correction goes on all
-four filters so the spatial cues stay intact.
+  live    the same room with more reflective walls, reflections up to 80 ms and a longer
+          tail: about 3.5 dB more room sound against the direct sound
+  warm    live, equalised to the head's diffuse field instead of a flat centre
+Studio, room and live are equalised so a centred (mono) source keeps its tonal balance: a
+third-octave smoothed correction makes the centre response flat, and the same correction
+goes on all four filters so the spatial cues stay intact. Warm flattens the head's average
+over all directions instead. The KU100's responses are already close to that (within half
+a dB), so a centred source keeps the colouring a real speaker in front of you has at the
+ears: darker, 2 to 5 dB less above 6 kHz.
 
 File format (little endian):
   "OTVZ", u32 version (1), u32 count
@@ -33,10 +39,10 @@ import numpy as np
 from scipy import signal
 from scipy.io import wavfile
 
-PRESETS = {"studio": 1, "room": 2}
+PRESETS = {"studio": 1, "room": 2, "live": 3, "warm": 4}
 RATES = {44100: "44K_16bit", 48000: "48K_24bit"}
 LF_HZ = 150.0  # below this, a clean direct arrival replaces the room's bass
-LENGTH_S = {"studio": 0.100, "room": 0.200}
+LENGTH_S = {"studio": 0.100, "room": 0.200, "live": 0.200, "warm": 0.200}
 PRE = 8  # samples kept before the earliest onset
 C = 343.0
 
@@ -122,14 +128,10 @@ def minphase(mag, nfft):
     return np.fft.irfft(np.exp(np.fft.rfft(cep * w)), nfft)
 
 
-def centre_eq(f4, fs):
-    """Correction that flattens the smoothed centre response: a mono source reaches the left
-    ear through LL + RL and the right ear through LR + RR. Limited to +-10 dB, rolled off
-    to 0 dB below 40 Hz and above 18 kHz so it doesn't chase the band edges."""
-    nfft = 1 << int(np.ceil(np.log2(f4.shape[1] * 2)))
-    nfft = max(nfft, 16384)
-    LL, LR, RL, RR = (np.fft.rfft(h, nfft) for h in f4)
-    p = 0.5 * (np.abs(LL + RL) ** 2 + np.abs(LR + RR) ** 2)  # a centred source plays from both speakers
+def flatten(p, fs, nfft):
+    """Minimum-phase correction that flattens the third-octave smoothed power spectrum p:
+    limited to +-10 dB, rolled off to 0 dB below 40 Hz and above 18 kHz so it doesn't chase
+    the band edges, and normalised so 500-2000 Hz ends up at 0 dB."""
     ps = smooth_power(p, fs)
     f = np.arange(len(p)) * fs / nfft
     ref = np.sqrt(np.mean(ps[(f > 500) & (f < 2000)]))
@@ -146,11 +148,34 @@ def centre_eq(f4, fs):
     corr_db[:i80] = corr_db[i80]
     corr_db[i16:] = corr_db[i16]
     corr_db *= edge
-    # Then normalise so the centre is 0 dB around 1 kHz.
+    # Then normalise so 500-2000 Hz lands at 0 dB.
     corr = 10 ** (corr_db / 20) / ref
     eq = minphase(corr, nfft)[:2048]
     eq *= np.concatenate([np.ones(1536), 0.5 + 0.5 * np.cos(np.pi * np.arange(512) / 512)])
     return eq, corr_db
+
+
+def centre_eq(f4, fs):
+    """Correction that flattens the centre response: a mono source reaches the left ear
+    through LL + RL and the right ear through LR + RR."""
+    nfft = 1 << int(np.ceil(np.log2(f4.shape[1] * 2)))
+    nfft = max(nfft, 16384)
+    LL, LR, RL, RR = (np.fft.rfft(h, nfft) for h in f4)
+    return flatten(0.5 * (np.abs(LL + RL) ** 2 + np.abs(LR + RR) ** 2), fs, nfft)
+
+
+def diffuse_eq(grid, fs):
+    """Correction that flattens the head's diffuse-field response (all directions)."""
+    nfft = 16384
+    return flatten(grid.diffuse(nfft)[0], fs, nfft)
+
+
+def centre_level(f4, fs):
+    """RMS of the centre response over 500-2000 Hz."""
+    nfft = 16384
+    f = np.arange(nfft // 2 + 1) * fs / nfft
+    c = np.fft.rfft(f4[0], nfft) + np.fft.rfft(f4[2], nfft)
+    return np.sqrt(np.mean(np.abs(c[(f > 500) & (f < 2000)]) ** 2))
 
 
 def lf_replace(f4, fs):
@@ -174,10 +199,11 @@ def lf_replace(f4, fs):
     return np.array(out)
 
 
-def finish(f4, fs, length_s):
-    """Bass replacement, EQ, trim the common leading delay, truncate with a fade-out."""
+def finish(f4, fs, length_s, eq=None):
+    """Bass replacement, EQ (the centre EQ unless eq gives another), trim the common leading
+    delay, truncate with a fade-out."""
     f4 = lf_replace(f4, fs)
-    eq, corr_db = centre_eq(f4, fs)
+    eq, corr_db = centre_eq(f4, fs) if eq is None else eq
     f4 = np.array([np.convolve(h, eq) for h in f4])
     start = max(min(onset(h) for h in f4) - PRE, 0)
     n = int(round(length_s * fs))
@@ -186,7 +212,8 @@ def finish(f4, fs, length_s):
         f4 = np.pad(f4, ((0, 0), (0, n - f4.shape[1])))
     fade = int(0.25 * n)
     f4[:, n - fade :] *= 0.5 + 0.5 * np.cos(np.pi * np.arange(fade) / fade)
-    return f4, corr_db
+    # Centred sound at the same level as with the centre EQ.
+    return f4 / centre_level(f4, fs), corr_db
 
 
 def drr(h, fs):
@@ -225,6 +252,9 @@ ROOM = dict(size=(5.2, 6.4, 2.7), ears=(2.45, 2.9, 1.2), dist=2.0, angle=30.0,
             early_s=0.060, rt60=[(125, 0.42), (250, 0.40), (500, 0.36), (1000, 0.34),
                                  (2000, 0.31), (4000, 0.27), (8000, 0.22), (16000, 0.17)],
             tail_in=(0.015, 0.045), drr_db=4.0)
+LIVE = dict(ROOM, refl=dict(x0=0.72, x1=0.75, y0=0.70, y1=0.75, z0=0.55, z1=0.70), early_s=0.080,
+            rt60=[(125, 0.50), (250, 0.48), (500, 0.44), (1000, 0.42), (2000, 0.38), (4000, 0.33),
+                  (8000, 0.27), (16000, 0.20)], tail_in=(0.020, 0.060), drr_db=0.0)
 
 
 def image_sources(src, size, refl, max_dist):
@@ -249,8 +279,7 @@ def image_sources(src, size, refl, max_dist):
     return out
 
 
-def room(root, fs, grid, seed):
-    P = ROOM
+def room(fs, grid, seed, P):
     ears = np.array(P["ears"])
     n = int(round(LENGTH_S["room"] * fs)) + 4096
     taps = grid.h.shape[1]
@@ -336,8 +365,11 @@ def main():
         grid = Grid(os.path.join(root, "D1_HRIR_WAV", RATES[fs]))
         assert grid.fs == fs, (grid.fs, fs)
         for name, pid in PRESETS.items():
-            raw = studio(root, fs) if name == "studio" else room(root, fs, grid, seed=fs)
-            f4, corr_db = finish(raw, fs, LENGTH_S[name])
+            if name == "studio":
+                raw = studio(root, fs)
+            else:
+                raw = room(fs, grid, fs, ROOM if name == "room" else LIVE)
+            f4, corr_db = finish(raw, fs, LENGTH_S[name], diffuse_eq(grid, fs) if name == "warm" else None)
             f4 = f4.astype(np.float32)
             itd = (onset(f4[1]) - onset(f4[0])) / fs * 1e6
             print("%-6s %5d Hz: %5d taps, DRR %+.1f dB, ITD %3.0f us, ILD %+.1f dB, EQ %+.1f..%+.1f dB, "

@@ -460,10 +460,10 @@ static void vz_setup(int preset, float rate) {
 }
 
 static void test_virtualizer(void) {
-    const int presets[] = {OT_VZ_STUDIO, OT_VZ_ROOM};
+    const int presets[] = {OT_VZ_STUDIO, OT_VZ_ROOM, OT_VZ_LIVE, OT_VZ_WARM};
     const float rates[] = {44100.0f, 48000.0f};
     static float buf[(VZ_MAXTAPS + 4 * OT_VZ_B) * 2];
-    for (int pi = 0; pi < 2; pi++) {
+    for (int pi = 0; pi < 4; pi++) {
         for (int ri = 0; ri < 2; ri++) {
             const int preset = presets[pi];
             const float rate = rates[ri];
@@ -528,25 +528,34 @@ static void test_virtualizer(void) {
         CHECK(err < 1e-4 * pk, "noise vs direct convolution off by %.1f dB", 20.0 * log10(err / pk));
 
         /* A centred source keeps its tone: third-octave power averages of the mono response
-         * stay near 0 dB from 100 Hz to 10 kHz. */
+         * stay near 0 dB from 100 Hz to 10 kHz. Warm keeps the head's darker frontal tone, so
+         * above 6 kHz it has to be 1 to 8 dB down instead. */
         const float centres[] = {100, 250, 500, 1000, 2000, 4000, 8000, 10000};
-        float worst = 0;
-        for (int c = 0; c < 8; c++) {
-            double p = 0;
-            for (int j = -2; j <= 2; j++) {
-                const float f = centres[c] * powf(2.0f, (float)j / 15.0f);
-                vz_setup(OT_VZ_ROOM, 48000.0f);
-                double ph = 0;
-                sine(g_buf, SETTLE + MEAS, f, 0.25f, 0.25f, 48000.0f, &ph);
-                ot_dsp_process(&g_d, g_buf, SETTLE + MEAS);
-                const float a = goertzel(g_buf + 2 * SETTLE, MEAS, 0, f, 48000.0f);
-                p += (double)(a / 0.25f) * (a / 0.25f) / 5.0;
+        const int cpresets[] = {OT_VZ_ROOM, OT_VZ_LIVE, OT_VZ_WARM};
+        for (int pi = 0; pi < 3; pi++) {
+            const int preset = cpresets[pi];
+            float worst = 0;
+            for (int c = 0; c < 8; c++) {
+                double p = 0;
+                for (int j = -2; j <= 2; j++) {
+                    const float f = centres[c] * powf(2.0f, (float)j / 15.0f);
+                    vz_setup(preset, 48000.0f);
+                    double ph = 0;
+                    sine(g_buf, SETTLE + MEAS, f, 0.25f, 0.25f, 48000.0f, &ph);
+                    ot_dsp_process(&g_d, g_buf, SETTLE + MEAS);
+                    const float a = goertzel(g_buf + 2 * SETTLE, MEAS, 0, f, 48000.0f);
+                    p += (double)(a / 0.25f) * (a / 0.25f) / 5.0;
+                }
+                const float db = 10.0f * log10f((float)p);
+                if (preset == OT_VZ_WARM && centres[c] > 6000) {
+                    CHECK(db < -1.0f && db > -8.0f, "%s: centre at %.0f Hz %+.1f dB", ot_vz_name(preset), centres[c], db);
+                    continue;
+                }
+                if (fabsf(db) > fabsf(worst)) worst = db;
+                CHECK(fabsf(db) < 4.0f, "%s: centre response at %.0f Hz: %+.1f dB", ot_vz_name(preset), centres[c], db);
             }
-            const float db = 10.0f * log10f((float)p);
-            if (fabsf(db) > fabsf(worst)) worst = db;
-            CHECK(fabsf(db) < 4.0f, "centre response at %.0f Hz: %+.1f dB", centres[c], db);
+            printf("virtualizer: %s centre response within %+.1f dB (third-octave averages)\n", ot_vz_name(preset), worst);
         }
-        printf("virtualizer: centre response within %+.1f dB (third-octave averages)\n", worst);
 
         /* Mono in: the direct sound is identical at both ears, the room isn't, so the
          * difference between the ears carries some energy but well below the sum. */
@@ -671,7 +680,7 @@ static void bench(void) {
     printf("bench: every block on: %.1f us per 40 ms block, %.2f%% of one core\n",
            secs / blocks * 1e6, 100.0 * secs / audio);
 
-    const int vzs[] = {OT_VZ_STUDIO, OT_VZ_ROOM};
+    const int vzs[] = {OT_VZ_STUDIO, OT_VZ_ROOM}; /* live and warm cost the same as room */
     for (int v = 0; v < 2; v++) {
         s.virtualizer = vzs[v];
         setup(&s, FS);
@@ -760,6 +769,10 @@ static void test_config(void) {
         CHECK(parse("[headphone]\nvirtualizer=studio\n", &c2, err) == 0 &&
                   c2.cls[OT_CLASS_HEADPHONE].virtualizer == OT_VZ_STUDIO, "virtualizer=studio");
         CHECK(parse("[headphone]\nvirtualizer=hall\n", &c2, err) != 0, "unknown virtualizer rejected");
+        CHECK(parse("[headphone]\nvirtualizer=live\n[bluetooth]\nvirtualizer=warm\n", &c2, err) == 0 &&
+                  c2.cls[OT_CLASS_HEADPHONE].virtualizer == OT_VZ_LIVE &&
+                  c2.cls[OT_CLASS_BLUETOOTH].virtualizer == OT_VZ_WARM && strcmp(ot_vz_name(OT_VZ_WARM), "warm") == 0,
+              "virtualizer=live, warm");
         CHECK(parse("[speaker]\nvirtualizer=room\n[other]\nvirtualizer=room\n[bluetooth]\nvirtualizer=room\n"
                     "[sco]\nvirtualizer=studio\n", &c2, err) == 0 &&
                   c2.cls[OT_CLASS_SPEAKER].virtualizer == OT_VZ_OFF && c2.cls[OT_CLASS_OTHER].virtualizer == OT_VZ_OFF &&

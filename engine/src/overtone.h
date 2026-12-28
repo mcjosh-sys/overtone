@@ -50,7 +50,7 @@ enum ot_bass_mode { OT_BASS_OFF, OT_BASS_SHELF, OT_BASS_VIRTUAL, OT_BASS_BOTH };
 enum ot_crossfeed { OT_XFEED_OFF, OT_XFEED_DEFAULT, OT_XFEED_CMOY, OT_XFEED_JMEIER };
 
 /* Headphone virtualizer presets; the numbers are the preset ids in data/hrtf.bin. */
-enum ot_virtualizer { OT_VZ_OFF, OT_VZ_STUDIO, OT_VZ_ROOM };
+enum ot_virtualizer { OT_VZ_OFF, OT_VZ_STUDIO, OT_VZ_ROOM, OT_VZ_LIVE, OT_VZ_WARM, OT_VZ_COUNT };
 
 typedef struct {
     uint8_t type; /* enum ot_band_type */
@@ -87,7 +87,7 @@ void ot_config_default(ot_config *c);
 int ot_config_parse(char *text, ot_config *out, char *err, size_t errlen);
 int ot_class_for_device(uint32_t device);
 const char *ot_class_name(int cls);
-const char *ot_vz_name(int preset); /* "off", "studio", "room" */
+const char *ot_vz_name(int preset); /* "off", "studio", "room", "live", "warm" */
 
 /* ---- DSP (dsp.c) ---- */
 

@@ -213,6 +213,7 @@ test('virtualizer: selector in the editor, crossfeed hint follows it, live card 
   let page = html(A.viewRegions(A.state));
   assert.ok(page.includes('data-key="virtualizer" data-value="room"'), 'room button');
   assert.ok(page.includes('Studio') && page.includes('Room'));
+  assert.ok(/data-value="live" aria-pressed="false">Live</.test(page) && /data-value="warm" aria-pressed="false">Warm</.test(page), 'live and warm buttons');
   assert.ok(!page.includes('Used only where the virtualizer'), 'normal crossfeed hint while off');
   A.setKey('virtualizer', 'room');
   await A.flushSave();

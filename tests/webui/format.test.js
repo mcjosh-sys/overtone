@@ -132,7 +132,7 @@ test('every contract key is known with the documented range', () => {
   Object.keys(ranges).forEach(k => assert.deepStrictEqual([F.KEYS[k].min, F.KEYS[k].max], ranges[k], k));
   for (let i = 1; i <= 10; i++) assert.strictEqual(F.KEYS['eq' + i].kind, 'band');
   ['bypass', 'auto_preamp', 'bass', 'crossfeed', 'virtualizer', 'name', 'description', 'profile'].forEach(k => assert.ok(F.KEYS[k], k));
-  assert.deepStrictEqual(F.KEYS.virtualizer.values, ['off', 'studio', 'room']);
+  assert.deepStrictEqual(F.KEYS.virtualizer.values, ['off', 'studio', 'room', 'live', 'warm']);
   assert.strictEqual(F.typed('virtualizer', 'room'), 'room');
 });
 

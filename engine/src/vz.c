@@ -166,7 +166,7 @@ static void irfft(const float *xr, const float *xi, float *x) {
 
 /* ---- filter tables ---- */
 
-#define MAX_TABLES 8
+#define MAX_TABLES 16
 static ot_vz_table g_tables[MAX_TABLES];
 static int g_ntables;
 static atomic_int g_ready;

@@ -134,7 +134,7 @@ run_cli_tests() {
         [ -z "$sections" ] || fail "$tag $id: unknown sections: $sections"
         grep -q '^name=' "$f" && grep -q '^description=' "$f" || fail "$tag $id: needs name and description"
     done
-    check "$tag immersive: virtualizer on headphones and bluetooth only" "O use immersive all > /dev/null && $T/parse_check $T/ctl/state.conf > $T/parsed && grep '  headphone ' $T/parsed | grep -q 'xfeed=1 vz=2' && grep '  bluetooth ' $T/parsed | grep -q 'vz=2' && grep '  speaker ' $T/parsed | grep -q 'vz=0'"
+    check "$tag immersive: virtualizer on headphones and bluetooth only" "O use immersive all > /dev/null && $T/parse_check $T/ctl/state.conf > $T/parsed && grep '  headphone ' $T/parsed | grep -q 'xfeed=1 vz=3' && grep '  bluetooth ' $T/parsed | grep -q 'vz=3' && grep '  speaker ' $T/parsed | grep -q 'vz=0'"
     check "$tag bass speaker: eq1 off in section" "O use bass all > /dev/null && $T/parse_check $T/ctl/state.conf | grep '  speaker ' | grep -q 'bands=2 bass=2'"
 
     out=$(O profiles --json)

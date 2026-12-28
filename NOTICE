@@ -13,5 +13,5 @@ SADIE II database
   (subject D1) responses in this database. The binaural room impulse responses at
   +-45 degrees and the head-related impulse responses are modified: the bass below
   150 Hz is replaced with a single arrival, the responses are equalised, truncated and
-  faded, and for the "room" preset they are combined with synthetic room reflections
-  and a synthetic reverberation tail.
+  faded, and for the "room", "live" and "warm" presets they are combined with synthetic
+  room reflections and a synthetic reverberation tail.

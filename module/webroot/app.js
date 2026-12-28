@@ -1043,7 +1043,7 @@
     return html + '</div></section>';
   }
 
-  const VZ_LABELS = { off: 'Off', studio: 'Studio', room: 'Room' };
+  const VZ_LABELS = { off: 'Off', studio: 'Studio', room: 'Room', live: 'Live', warm: 'Warm' };
   const VZ_IGNORED = ['speaker', 'other']; /* the engine turns it off there */
 
   function renderSpace(s, st) {
@@ -1056,7 +1056,7 @@
         '<p class="hint">For headphones only: ' + esc(classLabel(ed.scope)) + ' always plays without it.</p></div>';
     } else {
       html += segRow(ed, st, 'virtualizer', 'Virtualizer', VZ_LABELS,
-        'For headphones: plays the music through two virtual speakers in front of you. Studio is a dry, treated room with speakers at ±45°; Room is a livelier living room with speakers at ±30°. Replaces crossfeed while on; works at 44.1 and 48 kHz.' +
+        'For headphones: plays the music through two virtual speakers in front of you. Studio: a dry, treated room, speakers at ±45°. Room: a living room, speakers at ±30°. Live: the same room with more of its sound. Warm: Live with the darker tone of a real speaker in front of you. Replaces crossfeed while on; works at 44.1 and 48 kHz.' +
         (ed.scope ? '' : ' The phone speaker ignores it.'));
     }
     html += segRow(ed, st, 'crossfeed', 'Crossfeed', { off: 'Off', default: 'Default', cmoy: 'Cmoy', jmeier: 'Jmeier' },
