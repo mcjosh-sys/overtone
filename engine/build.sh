@@ -15,7 +15,7 @@ OUT=build
 mkdir -p "$OUT"
 
 TARGET="--target=armv7a-linux-androideabi30 --sysroot=$SYSROOT"
-CFLAGS="$TARGET ${EXTRA_CFLAGS:-} -march=armv7-a -mfpu=neon -mfloat-abi=softfp -mthumb -std=c11 -O2 -fPIC
+CFLAGS="$TARGET ${EXTRA_CFLAGS:-} -march=armv7-a -mfpu=neon-vfpv4 -mfloat-abi=softfp -mthumb -std=c11 -O2 -fPIC
   -fvisibility=hidden -ffunction-sections -fdata-sections -fno-math-errno
   -fstack-protector-strong -D_FORTIFY_SOURCE=2 -Wall -Wextra -Werror -Iinclude -Isrc"
 

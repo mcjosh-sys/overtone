@@ -16,6 +16,15 @@
 
 #include "overtone.h"
 
+/* NEON with fused multiply-add (ARMv8, or ARMv7 with VFPv4); OT_NO_NEON forces the
+ * scalar path so the tests can check both. */
+#if defined(__ARM_NEON) && defined(__ARM_FEATURE_FMA) && !defined(OT_NO_NEON)
+#define OT_NEON 1
+#include <arm_neon.h>
+#else
+#define OT_NEON 0
+#endif
+
 #define PI 3.14159265358979323846
 #define DENORMAL 1e-20f
 #define FADE_S 0.020   /* bypass crossfade */
@@ -84,6 +93,66 @@ static double bq_mag2(const ot_bq_coef *c, double c1, double s1, double c2, doub
     return (nr * nr + ni * ni) / (dr * dr + di * di);
 }
 
+#if OT_NEON
+/* One frame (both channels) through one section. */
+static inline float32x2_t bq_step2(float32x2_t in, float32x2_t b0, float32x2_t b1, float32x2_t b2,
+                                   float32x2_t na1, float32x2_t na2, float32x2_t *z1, float32x2_t *z2) {
+    const float32x2_t y = vfma_f32(*z1, b0, in);
+    *z1 = vfma_f32(vfma_f32(*z2, b1, in), na1, y);
+    *z2 = vfma_f32(vmul_f32(b2, in), na2, y);
+    return y;
+}
+
+static void bq_stereo(const ot_bq_coef *c, ot_bq_state *s, float *x, int n) {
+    const float32x2_t b0 = vdup_n_f32(c->b0), b1 = vdup_n_f32(c->b1), b2 = vdup_n_f32(c->b2);
+    const float32x2_t na1 = vdup_n_f32(-c->a1), na2 = vdup_n_f32(-c->a2);
+    float32x2_t z1 = vld1_f32(s->z1), z2 = vld1_f32(s->z2);
+    for (int i = 0; i < n; i++)
+        vst1_f32(x + 2 * i, bq_step2(vld1_f32(x + 2 * i), b0, b1, b2, na1, na2, &z1, &z2));
+    vst1_f32(s->z1, z1);
+    vst1_f32(s->z2, z2);
+}
+
+/* Two sections in one pass. The lanes are {A.l, A.r, B.l, B.r} and B runs one frame
+ * behind A, so the four lanes are independent within a step: the in-order little
+ * cores the audio thread usually lands on get four chains to overlap instead of two.
+ * The arithmetic per sample is the same as bq_stereo's, so the output doesn't depend
+ * on how the frames are split into calls. */
+static void bq_pair(const ot_bq_coef *ca, ot_bq_state *sa, const ot_bq_coef *cb, ot_bq_state *sb,
+                    float *x, int n) {
+    const float kb0[4] = {ca->b0, ca->b0, cb->b0, cb->b0}, kb1[4] = {ca->b1, ca->b1, cb->b1, cb->b1};
+    const float kb2[4] = {ca->b2, ca->b2, cb->b2, cb->b2};
+    const float ka1[4] = {-ca->a1, -ca->a1, -cb->a1, -cb->a1};
+    const float ka2[4] = {-ca->a2, -ca->a2, -cb->a2, -cb->a2};
+    const float32x4_t b0 = vld1q_f32(kb0), b1 = vld1q_f32(kb1), b2 = vld1q_f32(kb2);
+    const float32x4_t na1 = vld1q_f32(ka1), na2 = vld1q_f32(ka2);
+
+    /* Frame 0 through A alone. */
+    float32x2_t za1 = vld1_f32(sa->z1), za2 = vld1_f32(sa->z2);
+    float32x2_t ya = bq_step2(vld1_f32(x), vget_low_f32(b0), vget_low_f32(b1), vget_low_f32(b2),
+                              vget_low_f32(na1), vget_low_f32(na2), &za1, &za2);
+    float32x4_t z1 = vcombine_f32(za1, vld1_f32(sb->z1)), z2 = vcombine_f32(za2, vld1_f32(sb->z2));
+
+    /* A on frame i while B takes A's output for frame i-1. */
+    for (int i = 1; i < n; i++) {
+        const float32x4_t in = vcombine_f32(vld1_f32(x + 2 * i), ya);
+        const float32x4_t y = vfmaq_f32(z1, b0, in);
+        z1 = vfmaq_f32(vfmaq_f32(z2, b1, in), na1, y);
+        z2 = vfmaq_f32(vmulq_f32(b2, in), na2, y);
+        vst1_f32(x + 2 * (i - 1), vget_high_f32(y));
+        ya = vget_low_f32(y);
+    }
+
+    /* The last frame through B alone. */
+    float32x2_t zb1 = vget_high_f32(z1), zb2 = vget_high_f32(z2);
+    vst1_f32(x + 2 * (n - 1), bq_step2(ya, vget_high_f32(b0), vget_high_f32(b1), vget_high_f32(b2),
+                                       vget_high_f32(na1), vget_high_f32(na2), &zb1, &zb2));
+    vst1_f32(sa->z1, vget_low_f32(z1));
+    vst1_f32(sa->z2, vget_low_f32(z2));
+    vst1_f32(sb->z1, zb1);
+    vst1_f32(sb->z2, zb2);
+}
+#else
 static void bq_stereo(const ot_bq_coef *c, ot_bq_state *s, float *x, int n) {
     const float b0 = c->b0, b1 = c->b1, b2 = c->b2, a1 = c->a1, a2 = c->a2;
     float z1l = s->z1[0], z2l = s->z2[0], z1r = s->z1[1], z2r = s->z2[1];
@@ -98,6 +167,20 @@ static void bq_stereo(const ot_bq_coef *c, ot_bq_state *s, float *x, int n) {
         x[2 * i + 1] = yr;
     }
     s->z1[0] = z1l; s->z2[0] = z2l; s->z1[1] = z1r; s->z2[1] = z2r;
+}
+
+static void bq_pair(const ot_bq_coef *ca, ot_bq_state *sa, const ot_bq_coef *cb, ot_bq_state *sb,
+                    float *x, int n) {
+    bq_stereo(ca, sa, x, n);
+    bq_stereo(cb, sb, x, n);
+}
+#endif
+
+/* Runs sections in order over n >= 1 frames, two per pass where possible. */
+static void bq_cascade(const ot_bq_coef *const *c, ot_bq_state *const *s, int count, float *x, int n) {
+    int i = 0;
+    for (; i + 1 < count; i += 2) bq_pair(c[i], s[i], c[i + 1], s[i + 1], x, n);
+    if (i < count) bq_stereo(c[i], s[i], x, n);
 }
 
 static inline float bq_mono(const ot_bq_coef *c, ot_bq_state *s, float x) {
@@ -474,17 +557,24 @@ static void run_limiter(ot_dsp *d, float *x, int n) {
 
 static void run_chain(ot_dsp *d, float *x, int n) {
     run_preamp(d, x, n);
+
+    /* EQ bands, bass shelf and loudness shelves are back to back: one cascade. */
+    const ot_bq_coef *c[OT_EQ_BANDS + 3];
+    ot_bq_state *s[OT_EQ_BANDS + 3];
+    int k = 0;
     for (int i = 0; i < d->n_eq; i++) {
         const int b = d->eq_map[i];
-        bq_stereo(&d->eq_c[b], &d->eq_s[b], x, n);
+        c[k] = &d->eq_c[b]; s[k++] = &d->eq_s[b];
     }
-    if (d->shelf_on) bq_stereo(&d->shelf_c, &d->shelf_s, x, n);
+    if (d->shelf_on) { c[k] = &d->shelf_c; s[k++] = &d->shelf_s; }
     if (d->loud_on) {
-        bq_stereo(&d->loud_lo_c, &d->loud_lo_s, x, n);
-        bq_stereo(&d->loud_hi_c, &d->loud_hi_s, x, n);
+        c[k] = &d->loud_lo_c; s[k++] = &d->loud_lo_s;
+        c[k] = &d->loud_hi_c; s[k++] = &d->loud_hi_s;
     }
+    bq_cascade(c, s, k, x, n);
+
     if (d->vb_on) run_virtual_bass(d, x, n);
-    for (int i = 0; i < d->n_hpf; i++) bq_stereo(&d->hpf_c[i], &d->hpf_s[i], x, n);
+    if (d->n_hpf) bq_pair(&d->hpf_c[0], &d->hpf_s[0], &d->hpf_c[1], &d->hpf_s[1], x, n);
     if (d->width_on) run_width(d, x, n);
     if (d->xfeed_on) run_crossfeed(d, x, n);
     if (d->lim_on) run_limiter(d, x, n);

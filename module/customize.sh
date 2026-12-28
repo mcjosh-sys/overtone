@@ -14,6 +14,8 @@ fi
 
 # The engine is a 32-bit library for an effect HAL that loads from /vendor/lib/soundfx.
 [ -d /vendor/lib/soundfx ] || abort "! /vendor/lib/soundfx not found: this device's audio HAL isn't supported yet"
+# It uses NEON with fused multiply-add: any ARMv8 CPU ("asimd"), or ARMv7 with VFPv4.
+grep -q -w -E 'asimd|vfpv4' /proc/cpuinfo || abort "! This CPU lacks NEON with fused multiply-add (ARMv8 or VFPv4)"
 HAL=$(ls /vendor/bin/hw/android.hardware.audio.service* 2>/dev/null | head -n 1)
 if [ -n "$HAL" ]; then
   bits=$(dd if="$HAL" bs=1 skip=4 count=1 2>/dev/null | od -An -tu1 | tr -d ' ')
