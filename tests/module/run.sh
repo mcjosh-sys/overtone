@@ -6,6 +6,7 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 M=$ROOT/module
+VERSION=$(sed -n 's/^version=//p' "$M/module.prop")
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 fails=0
@@ -191,7 +192,7 @@ run_cli_tests() {
     # status: no HAL, then a running engine with a status file from this HAL pid
     out=$(O status --json)
     check "$tag status (no HAL) parses" "printf '%s' '$out' | json_ok"
-    check "$tag status (no HAL) fields" "printf '%s' '$out' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d[\"engine\"][\"loaded\"] is False and d[\"engine\"][\"pid\"] is None and d[\"active_class\"] is None and d[\"instances\"]==[] and d[\"module\"][\"version\"]==\"v0.1.0\" and d[\"assign\"][\"speaker\"]==\"flat\" and d[\"enabled\"] is True'"
+    check "$tag status (no HAL) fields" "printf '%s' '$out' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d[\"engine\"][\"loaded\"] is False and d[\"engine\"][\"pid\"] is None and d[\"active_class\"] is None and d[\"instances\"]==[] and d[\"module\"][\"version\"]==\"$VERSION\" and d[\"assign\"][\"speaker\"]==\"flat\" and d[\"enabled\"] is True'"
     cat > "$T/ctl/status" <<'S'
 engine=0.1.0
 pid=4242

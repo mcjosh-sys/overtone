@@ -56,7 +56,8 @@ test('real CLI: profiles and status load', async () => {
     assert.ok(A.state.profiles.every(p => p.builtin && !p.overridden && p.name && p.description));
     const s = A.state.status;
     assert.strictEqual(s.engine.loaded, false);
-    assert.strictEqual(s.module.version, 'v0.1.0');
+    const prop = fs.readFileSync(path.join(ROOT, 'module/module.prop'), 'utf8');
+    assert.strictEqual(s.module.version, prop.match(/^version=(.*)$/m)[1]);
     assert.strictEqual(s.assign.speaker, 'balanced');
     assert.strictEqual(s.assign.sco, 'off');
     assert.ok(s.warnings.length > 0, 'warns that the HAL is not running');
