@@ -94,8 +94,11 @@ The recommended architecture works on this phone end to end:
 
 ## Still to verify
 - Spotify: thread and attachment (expected to match YouTube Music).
-- Bluetooth A2DP (normal stereo profile) and USB: whether the effect runs on those
-  threads, and which `EFFECT_CMD_SET_DEVICE` values arrive. SCO is confirmed (above).
+- USB: whether the effect runs on that thread, and which `EFFECT_CMD_SET_DEVICE`
+  value arrives. SCO is confirmed (above). A2DP is confirmed (2026-12-27, Phase 1
+  engine): YouTube Music and a MediaPlayer tone ran on io 77 with `dev=0x80`, class
+  `bluetooth`, volume 1.0 (absolute volume: the headset applies it, so loudness
+  compensation sees full volume), and a `[bluetooth]` section's -6 dB measured -6.0 dB.
 - The Hybrid Mount module overlay, as opposed to bind mounts. This belongs to the
   module stage: overlay labels, files present before the HAL starts, no 0-byte
   placeholders.

@@ -1,10 +1,10 @@
 /*
  * Overtone control thread.
  *
- * Reads OT_DIR/state.conf (key=value lines, written by the CLI/WebUI with
- * write-temp-then-rename), publishes the parameters to audio threads through
- * a seqlock, and writes OT_DIR/status when a frontend touches OT_DIR/ping
- * or the set of instances changes.
+ * Reads OT_DIR/state.conf (written by the CLI with write-temp-then-rename; format
+ * in docs/config-format.md), publishes it to audio threads through a seqlock,
+ * and writes OT_DIR/status when a frontend touches OT_DIR/ping or the set of
+ * instances changes.
  *
  * The audio HAL's SELinux domain (hal_audio_default) may read, create,
  * rename and inotify-watch files in /data/vendor/audio, so no policy patch
@@ -36,23 +36,23 @@
 #define STATUS_FILE OT_DIR "/status"
 #define STATUS_TMP OT_DIR "/.status.tmp"
 
-/* ---- parameter seqlock (single writer: the control thread) ---- */
+/* ---- config seqlock (single writer: the control thread) ---- */
 
 static _Atomic uint32_t g_seq = 2; /* even = stable; starts "changed" vs instances' 0 */
-static ot_params g_params = {.enabled = 1, .gain_db = 0.0f};
+static ot_config g_cfg;            /* set by ot_config_default before the thread starts */
 
-static void params_publish(const ot_params *p) {
+static void config_publish(const ot_config *c) {
     uint32_t s = atomic_load_explicit(&g_seq, memory_order_relaxed);
     atomic_store_explicit(&g_seq, s + 1, memory_order_relaxed);
     atomic_thread_fence(memory_order_release);
-    g_params = *p;
+    g_cfg = *c;
     atomic_store_explicit(&g_seq, s + 2, memory_order_release);
 }
 
-int ot_params_fetch(uint32_t *seen_seq, ot_params *out) {
+int ot_config_fetch(uint32_t *seen_seq, ot_config *out) {
     uint32_t s1 = atomic_load_explicit(&g_seq, memory_order_acquire);
     if (s1 == *seen_seq || (s1 & 1u)) return 0;
-    ot_params tmp = g_params;
+    ot_config tmp = g_cfg; /* copy first: a torn read must never reach *out */
     atomic_thread_fence(memory_order_acquire);
     uint32_t s2 = atomic_load_explicit(&g_seq, memory_order_relaxed);
     if (s1 != s2) return 0; /* writer raced us; pick it up next block */
@@ -89,59 +89,26 @@ void ot_registry_remove(ot_effect *e) {
     control_wake();
 }
 
-/* ---- config parsing ---- */
+/* ---- config loading ---- */
 
 static char g_cfg_error[128];
 static uint32_t g_cfg_loads;
 static struct timespec g_cfg_mtime;
 
-static float clampf(float v, float lo, float hi) {
-    return v < lo ? lo : (v > hi ? hi : v);
-}
-
-static char *trim(char *s) {
-    while (*s == ' ' || *s == '\t') s++;
-    char *end = s + strlen(s);
-    while (end > s && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r')) *--end = '\0';
-    return s;
-}
-
-static int parse_config(char *text, ot_params *p) {
-    ot_params n = {.enabled = 1, .gain_db = 0.0f};
-    int lineno = 0;
-    for (char *save = NULL, *line = strtok_r(text, "\n", &save); line != NULL;
-         line = strtok_r(NULL, "\n", &save)) {
-        lineno++;
-        line = trim(line);
-        if (*line == '\0' || *line == '#') continue;
-        char *eq = strchr(line, '=');
-        if (eq == NULL) {
-            snprintf(g_cfg_error, sizeof(g_cfg_error), "line %d: missing '='", lineno);
-            return -1;
-        }
-        *eq = '\0';
-        char *key = trim(line), *val = trim(eq + 1);
-        char *endp = NULL;
-        if (strcmp(key, "enabled") == 0) {
-            n.enabled = strtol(val, &endp, 10) != 0;
-        } else if (strcmp(key, "gain_db") == 0) {
-            n.gain_db = clampf(strtof(val, &endp), -24.0f, 6.0f);
-        } else {
-            continue; /* unknown keys are ignored so newer frontends don't break older engines */
-        }
-        if (endp == val) {
-            snprintf(g_cfg_error, sizeof(g_cfg_error), "line %d: bad value for %s", lineno, key);
-            return -1;
-        }
-    }
-    *p = n;
-    return 0;
-}
-
 static void load_config(int force) {
     struct stat st;
     if (stat(STATE_FILE, &st) != 0) {
-        if (errno != ENOENT) snprintf(g_cfg_error, sizeof(g_cfg_error), "stat: %s", strerror(errno));
+        if (errno != ENOENT) {
+            snprintf(g_cfg_error, sizeof(g_cfg_error), "stat: %s", strerror(errno));
+        } else if (g_cfg_mtime.tv_sec != 0 || g_cfg_mtime.tv_nsec != 0) {
+            /* Removed: go back to the defaults (every output bypassed). */
+            static ot_config c;
+            ot_config_default(&c);
+            memset(&g_cfg_mtime, 0, sizeof(g_cfg_mtime));
+            g_cfg_error[0] = '\0';
+            config_publish(&c);
+            LOGI("config removed: bypassing");
+        }
         return;
     }
     if (!force && st.st_mtim.tv_sec == g_cfg_mtime.tv_sec &&
@@ -164,15 +131,22 @@ static void load_config(int force) {
     }
     buf[n] = '\0';
 
-    ot_params p;
-    if (parse_config(buf, &p) != 0) {
+    if ((size_t)n == sizeof(buf) - 1) {
+        snprintf(g_cfg_error, sizeof(g_cfg_error), "file too large (max %zu bytes)", sizeof(buf) - 2);
+        LOGW("config rejected: %s", g_cfg_error);
+        return;
+    }
+    static ot_config c;
+    char err[sizeof(g_cfg_error)];
+    if (ot_config_parse(buf, &c, err, sizeof(err)) != 0) {
+        memcpy(g_cfg_error, err, sizeof(err));
         LOGW("config rejected: %s", g_cfg_error);
         return;
     }
     g_cfg_error[0] = '\0';
     g_cfg_loads++;
-    params_publish(&p);
-    LOGI("config loaded (#%u): enabled=%d gain_db=%.1f", g_cfg_loads, p.enabled, p.gain_db);
+    config_publish(&c);
+    LOGI("config loaded (#%u): enabled=%d", g_cfg_loads, c.enabled);
 }
 
 /* ---- status ---- */
@@ -199,22 +173,27 @@ static const char *fmt_name(uint32_t f) {
 static int format_instance(char *out, size_t cap, ot_effect *e) {
     static const char *states[] = {"uninit", "ready", "active"};
     int st = atomic_load(&e->state);
+    uint32_t vl = atomic_load(&e->vol_l), vr = atomic_load(&e->vol_r);
+    char profile[OT_NAME_LEN];
+    memcpy(profile, e->profile, sizeof(profile));
+    profile[sizeof(profile) - 1] = '\0';
+    for (char *p = profile; *p; p++)
+        if (*p == ' ' || *p == '\n') *p = '_'; /* keep the line parseable */
     return snprintf(out, cap,
-                    "session=%d io=%d state=%s rate=%u fmt=%s dev=0x%x vol=%.3f/%.3f "
-                    "blocks=%u frames=%u peak_in_db=%.1f peak_out_db=%.1f peak_mix_db=%.1f layout=%u "
-                    "clips=%u seq=%u",
+                    "session=%d io=%d state=%s class=%s profile=%s rate=%u fmt=%s dev=0x%x "
+                    "vol=%.3f peak_in_db=%.1f peak_out_db=%.1f gr_db=%.1f clips=%u cpu_pct=%.2f "
+                    "blocks=%u seq=%u",
                     e->session, e->io, (st >= 0 && st <= 2) ? states[st] : "?",
-                    atomic_load(&e->rate), fmt_name(atomic_load(&e->format)),
-                    atomic_load(&e->device), atomic_load(&e->vol_l) / 16777216.0,
-                    atomic_load(&e->vol_r) / 16777216.0, atomic_load(&e->blocks),
-                    atomic_load(&e->frames), db(load_peak(&e->peak_in)),
-                    db(load_peak(&e->peak_out)), db(load_peak(&e->peak_mix)),
-                    atomic_load(&e->layout), atomic_load(&e->clips),
+                    ot_class_name(atomic_load(&e->cls)), profile, atomic_load(&e->rate),
+                    fmt_name(atomic_load(&e->format)), atomic_load(&e->device),
+                    (vl > vr ? vl : vr) / 16777216.0, db(load_peak(&e->peak_in)),
+                    db(load_peak(&e->peak_out)), load_peak(&e->gr), atomic_load(&e->clips),
+                    100.0f * load_peak(&e->cpu), atomic_load(&e->blocks),
                     atomic_load(&e->param_seq));
 }
 
 void ot_dump_instance(int fd, ot_effect *e) {
-    char line[512];
+    char line[600];
     format_instance(line, sizeof(line), e);
     dprintf(fd, "Overtone %s: %s\n", OT_VERSION, line);
 }
@@ -227,9 +206,9 @@ static void write_status(void) {
     clock_gettime(CLOCK_MONOTONIC, &now);
     int len = snprintf(buf, sizeof(buf),
                        "engine=%s\npid=%d\nuptime_s=%ld\nconfig_loads=%u\nconfig_seq=%u\n"
-                       "config_error=%s\nenabled=%d\ngain_db=%.1f\n",
+                       "config_error=%s\nenabled=%d\n",
                        OT_VERSION, (int)getpid(), (long)(now.tv_sec - g_start.tv_sec), g_cfg_loads,
-                       atomic_load(&g_seq), g_cfg_error, g_params.enabled, g_params.gain_db);
+                       atomic_load(&g_seq), g_cfg_error, g_cfg.enabled);
     int count = 0;
     pthread_mutex_lock(&g_reg_lock);
     for (int i = 0; i < OT_MAX_INSTANCES && len < (int)sizeof(buf) - 600; i++) {
@@ -251,7 +230,7 @@ static void write_status(void) {
 /* ---- thread ----
  *
  * The thread sleeps in poll() with no timeout and wakes only when:
- *   - state.conf is replaced (reload),
+ *   - state.conf is replaced or removed (reload; removed means every output bypassed),
  *   - a frontend touches OT_DIR/ping (write status),
  *   - an instance is created or released (eventfd from the registry; write status).
  * Its own status writes don't wake it: events for other names are drained and ignored.
@@ -280,8 +259,8 @@ static void *control_main(void *arg) {
     for (;;) {
         if (wd < 0 && ifd >= 0) {
             wd = inotify_add_watch(ifd, OT_DIR,
-                                   IN_CLOSE_WRITE | IN_MOVED_TO | IN_ATTRIB | IN_DELETE_SELF |
-                                       IN_MOVE_SELF);
+                                   IN_CLOSE_WRITE | IN_MOVED_TO | IN_MOVED_FROM | IN_DELETE |
+                                       IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF);
             if (wd >= 0) {
                 LOGI("watching %s", OT_DIR);
                 load_config(1);
@@ -309,7 +288,7 @@ static void *control_main(void *arg) {
                     struct inotify_event *ie = (struct inotify_event *)p;
                     if (ie->mask & (IN_DELETE_SELF | IN_MOVE_SELF | IN_IGNORED)) wd = -1;
                     if (ie->len && strcmp(ie->name, "state.conf") == 0 &&
-                        (ie->mask & (IN_CLOSE_WRITE | IN_MOVED_TO)))
+                        (ie->mask & (IN_CLOSE_WRITE | IN_MOVED_TO | IN_MOVED_FROM | IN_DELETE)))
                         reload = 1;
                     if (ie->len && strcmp(ie->name, "ping") == 0) status = 1;
                     p += sizeof(struct inotify_event) + ie->len;
@@ -326,6 +305,7 @@ static void *control_main(void *arg) {
 static pthread_once_t g_once = PTHREAD_ONCE_INIT;
 
 static void start_once(void) {
+    ot_config_default(&g_cfg);
     g_wake_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
     pthread_attr_t a;
     pthread_attr_init(&a);

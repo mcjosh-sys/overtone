@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <android/log.h>
@@ -20,14 +21,10 @@ static const effect_descriptor_t g_descriptor = {
     .type = {0x6a1d3b76, 0x6644, 0x4d39, 0xb4e7, {0xee, 0xb8, 0xe0, 0x94, 0xfb, 0xa8}},
     .uuid = {0xdbe90e6c, 0xa170, 0x46a5, 0x9ab5, {0xb9, 0x53, 0x11, 0x66, 0x82, 0x7e}},
     .apiVersion = EFFECT_CONTROL_API_VERSION,
-#ifdef OT_SPIKE_PLAIN_FLAGS
-    .flags = EFFECT_FLAG_TYPE_INSERT | EFFECT_FLAG_INSERT_ANY,
-#else
     .flags = EFFECT_FLAG_TYPE_INSERT | EFFECT_FLAG_INSERT_ANY | EFFECT_FLAG_VOLUME_IND |
              EFFECT_FLAG_DEVICE_IND,
-#endif
-    .cpuLoad = 10,    /* 0.1 MIPS units; informational */
-    .memoryUsage = 8, /* KB; informational */
+    .cpuLoad = 50,     /* 0.1 MIPS units; informational */
+    .memoryUsage = 16, /* KB; informational */
     .name = "Overtone",
     .implementor = "Overtone",
 };
@@ -98,31 +95,60 @@ static float chunk_peak(const float *x, int n2) {
 
 /* ---- effect interface ---- */
 
+static double now_s(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (double)t.tv_sec + (double)t.tv_nsec * 1e-9;
+}
+
+/* Picks up new config, output device and volume. Audio thread only. */
+static void sync_settings(ot_effect *e) {
+    int changed = 0;
+    if (atomic_exchange_explicit(&e->reset_req, 0, memory_order_acquire)) {
+        ot_dsp_init(&e->dsp, (float)atomic_load_explicit(&e->rate, memory_order_relaxed));
+        e->cur_vol_bits = 0; /* re-apply the volume */
+        changed = 1;
+    }
+    if (ot_config_fetch(&e->seen_seq, &e->cfg)) changed = 1;
+    const int cls = ot_class_for_device(atomic_load_explicit(&e->device, memory_order_relaxed));
+    if (cls != e->cur_cls) {
+        e->cur_cls = cls;
+        atomic_store_explicit(&e->cls, cls, memory_order_relaxed);
+        changed = 1;
+    }
+    if (changed) {
+        const ot_settings *s = &e->cfg.cls[cls];
+        ot_dsp_configure(&e->dsp, s, e->cfg.enabled);
+        const char *id = (!e->cfg.enabled || s->bypass) ? "off" : (s->profile[0] ? s->profile : "custom");
+        memcpy(e->profile, id, strlen(id) + 1);
+        atomic_store_explicit(&e->param_seq, e->seen_seq, memory_order_relaxed);
+    }
+    uint32_t vl = atomic_load_explicit(&e->vol_l, memory_order_relaxed);
+    uint32_t vr = atomic_load_explicit(&e->vol_r, memory_order_relaxed);
+    uint32_t v = vl > vr ? vl : vr;
+    if (v != e->cur_vol_bits) {
+        e->cur_vol_bits = v;
+        ot_dsp_set_volume(&e->dsp, (float)((double)v / 16777216.0));
+    }
+}
+
 static int32_t fx_process(effect_handle_t self, audio_buffer_t *in, audio_buffer_t *out) {
     ot_effect *e = (ot_effect *)self;
     if (e == NULL || in == NULL || out == NULL || in->raw == NULL || out->raw == NULL ||
         in->frameCount != out->frameCount) {
         return -EINVAL;
     }
+    const double t0 = now_s();
     const int active = atomic_load_explicit(&e->state, memory_order_acquire) == OT_STATE_ACTIVE;
     const size_t total = in->frameCount;
-
-    if (ot_params_fetch(&e->seen_seq, &e->params)) {
-        ot_dsp_apply_params(&e->dsp, &e->params);
-        atomic_store_explicit(&e->param_seq, e->seen_seq, memory_order_relaxed);
-    }
-
     const int acc = e->config.outputCfg.accessMode == EFFECT_BUFFER_ACCESS_ACCUMULATE;
-    atomic_store_explicit(&e->layout, (in->raw == out->raw ? 1u : 0u) | (acc ? 2u : 0u),
-                          memory_order_relaxed);
-    float pin = 0.0f, pout = 0.0f, pmix = 0.0f;
+
+    sync_settings(e);
+
+    float pin = 0.0f, pout = 0.0f;
     uint32_t clips = 0;
     for (size_t off = 0; off < total; off += OT_CHUNK) {
         int n = (int)((total - off) < OT_CHUNK ? (total - off) : OT_CHUNK);
-        if (acc && e->config.outputCfg.format == AUDIO_FORMAT_PCM_FLOAT) {
-            float pm = chunk_peak(out->f32 + off * 2, n * 2);
-            if (pm > pmix) pmix = pm;
-        }
         load_chunk(e, in, off, n, e->scratch);
         float p = chunk_peak(e->scratch, n * 2);
         if (p > pin) pin = p;
@@ -130,20 +156,24 @@ static int32_t fx_process(effect_handle_t self, audio_buffer_t *in, audio_buffer
         p = chunk_peak(e->scratch, n * 2);
         if (p > pout) pout = p;
         if (p > 1.0f) clips++;
-        if (in->raw != out->raw || active ||
-            e->config.outputCfg.accessMode == EFFECT_BUFFER_ACCESS_ACCUMULATE) {
-            store_chunk(e, out, off, n, e->scratch);
-        }
+        if (in->raw != out->raw || active || acc) store_chunk(e, out, off, n, e->scratch);
     }
 
     atomic_fetch_add_explicit(&e->blocks, 1, memory_order_relaxed);
-    atomic_fetch_add_explicit(&e->frames, (uint32_t)total, memory_order_relaxed);
     const float rate = (float)atomic_load_explicit(&e->rate, memory_order_relaxed);
-    const float fall = rate > 0.0f ? powf(10.0f, -(float)total / rate) : 0.0f; /* 20 dB/s */
+    const float secs = rate > 0.0f ? (float)total / rate : 0.0f;
+    const float fall = powf(10.0f, -secs); /* 20 dB/s */
     meter(&e->peak_in, &e->hold_in, pin, fall);
     meter(&e->peak_out, &e->hold_out, pout, fall);
-    meter(&e->peak_mix, &e->hold_mix, pmix, fall);
+    float gr = ot_dsp_take_gr_db(&e->dsp), hg = e->hold_gr - 20.0f * secs;
+    e->hold_gr = gr > hg ? gr : (hg > 0.0f ? hg : 0.0f);
+    atomic_store_explicit(&e->gr, bits_from_f(e->hold_gr), memory_order_relaxed);
     if (clips) atomic_fetch_add_explicit(&e->clips, clips, memory_order_relaxed);
+    if (secs > 0.0f) {
+        float load = (float)(now_s() - t0) / secs;
+        e->cpu_avg += 0.05f * (load - e->cpu_avg);
+        atomic_store_explicit(&e->cpu, bits_from_f(e->cpu_avg), memory_order_relaxed);
+    }
 
     /* When disabled we still pass audio through, then tell AudioFlinger the tail is done. */
     return active ? 0 : -ENODATA;
@@ -163,9 +193,7 @@ static int set_config(ot_effect *e, const effect_config_t *c) {
     e->config = *c;
     atomic_store(&e->rate, i->samplingRate);
     atomic_store(&e->format, i->format);
-    atomic_store(&e->channels, i->channels);
-    ot_dsp_reset(&e->dsp, (float)i->samplingRate);
-    ot_dsp_apply_params(&e->dsp, &e->params);
+    atomic_store_explicit(&e->reset_req, 1, memory_order_release); /* DSP re-init on the audio thread */
     return 0;
 }
 
@@ -200,12 +228,13 @@ static int32_t fx_command(effect_handle_t self, uint32_t cmd, uint32_t cmdSize, 
         return 0;
 
     case EFFECT_CMD_RESET:
-        ot_dsp_reset(&e->dsp, (float)atomic_load(&e->rate));
-        ot_dsp_apply_params(&e->dsp, &e->params);
+        atomic_store_explicit(&e->reset_req, 1, memory_order_release);
         return 0;
 
     case EFFECT_CMD_ENABLE:
         if (atomic_load(&e->state) == OT_STATE_UNINIT) return -ENOSYS;
+        if (atomic_load(&e->state) != OT_STATE_ACTIVE)
+            atomic_store_explicit(&e->reset_req, 1, memory_order_release); /* drop stale DSP state */
         atomic_store(&e->state, OT_STATE_ACTIVE);
         return reply_status(replySize, pReply, 0);
 
@@ -239,7 +268,7 @@ static int32_t fx_command(effect_handle_t self, uint32_t cmd, uint32_t cmdSize, 
         int32_t v = 0;
         r->status = 0;
         if (id == OT_PARAM_VERSION) {
-            v = 1;
+            v = 2;
         } else if (id == OT_PARAM_SEQ) {
             v = (int32_t)atomic_load(&e->param_seq);
         } else {
@@ -308,10 +337,16 @@ static int32_t lib_create(const effect_uuid_t *uuid, int32_t session, int32_t io
     e->itfe = &g_interface;
     e->session = session;
     e->io = io;
-    e->params.enabled = 1;
-    e->params.gain_db = 0.0f;
     atomic_init(&e->state, OT_STATE_UNINIT);
-    ot_dsp_reset(&e->dsp, 48000.0f);
+    atomic_init(&e->rate, 48000u);
+    atomic_init(&e->vol_l, 1u << 24);
+    atomic_init(&e->vol_r, 1u << 24);
+    atomic_init(&e->reset_req, 1);
+    atomic_init(&e->cls, OT_CLASS_SPEAKER);
+    ot_config_default(&e->cfg);
+    e->cur_cls = -1; /* forces the first configure */
+    memcpy(e->profile, "off", 4);
+    ot_dsp_init(&e->dsp, 48000.0f);
 
     ot_control_start();
     ot_registry_add(e);

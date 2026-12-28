@@ -114,6 +114,10 @@ bass=virtual
 ...
 ```
 
+If `state.conf` is missing, or has no section for a class, the engine leaves that
+output untouched; a file that fails to parse is ignored (the last good one stays) and
+reported in `config_error`.
+
 A class whose profile is `off` (or missing) gets `bypass=1`. `enabled=0` bypasses
 everything.
 
@@ -132,7 +136,9 @@ inst0=session=12321 io=21 state=active class=bluetooth profile=bass rate=48000 f
 instances=1
 ```
 
-Peak meters are a peak hold that falls 20 dB/s. `gr_db` is the limiter's gain
+Readers ignore keys they don't know; more may be added (the engine also writes
+`config_seq`, and `blocks` and `seq` per instance). Peak meters are a peak hold that
+falls 20 dB/s. `gr_db` is the limiter's gain
 reduction (peak hold, positive dB). `cpu_pct` is the engine's processing time as a
 share of real time (one core).
 

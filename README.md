@@ -19,7 +19,7 @@ Status: Phase 0 done (architecture verified on the device). See `docs/`.
 ## Build and test (on the phone, in Termux)
 
     python3 tools/fetch-ndk-sysroot.py tools/ndk   # once
-    engine/tests/run.sh                            # host tests (aarch64 + arm32)
+    engine/tests/run.sh                            # engine, DSP and config tests (aarch64 + arm32)
     engine/build.sh                                # engine/build/libovertone.so
 
 ## License
