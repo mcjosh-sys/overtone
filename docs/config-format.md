@@ -47,7 +47,7 @@ one.
 | `preamp` | dB, -24 to 12 | `0` | Input gain |
 | `auto_preamp` | `0` / `1` | `1` | Lower the input by half the largest boost (EQ, bass shelf) to keep headroom |
 | `hpf` | Hz, `0` or 20 to 400 | `0` | High-pass filter, 24 dB/oct. Protects small speakers from bass they can't play |
-| `eq1` … `eq10` | `TYPE FREQ GAIN Q` | none | Parametric bands. TYPE is `peak`, `lowshelf`, `highshelf`, `lowpass` or `highpass`; FREQ 20 to 20000 Hz; GAIN -15 to 15 dB (ignored for pass filters); Q 0.1 to 10 |
+| `eq1` … `eq10` | `TYPE FREQ GAIN Q` | none | Parametric bands. TYPE is `peak`, `lowshelf`, `highshelf`, `lowpass` or `highpass`; FREQ 20 to 20000 Hz; GAIN -15 to 15 dB (ignored for pass filters); Q 0.1 to 10 (default 0.707). `eqN=off` removes the band, e.g. in a class section to drop a band the base keys set |
 | `bass` | `off`, `shelf`, `virtual`, `both` | `off` | Bass enhancement mode |
 | `bass_freq` | Hz, 40 to 250 | `100` | Shelf corner frequency |
 | `bass_gain` | dB, 0 to 12 | `0` | Shelf boost |
@@ -146,6 +146,8 @@ share of real time (one core).
 
 `overtone <command>`, run as root. Commands with `--json` print exactly one JSON object
 on stdout. Exit code 0 on success; on failure, a message on stderr and a non-zero exit.
+`doctor` exits 0 even when checks fail (the result is in its output). `cycle` prints
+`<class>: <profile name>`.
 
 | Command | Effect |
 |---|---|
@@ -181,7 +183,9 @@ on stdout. Exit code 0 on success; on failure, a message on stderr and a non-zer
 }
 ```
 
-`active_class` is the class of the first active instance, or `null` when nothing plays.
+Each instance also has `state` (`active`, `ready` or `uninit`; only `active` ones are
+processing audio). `active_class` is the class of the first active instance, or `null`
+when nothing plays.
 `engine.loaded` is false when the effect HAL hasn't loaded the library (then the other
 `engine` fields are `null`).
 
@@ -206,3 +210,20 @@ on stdout. Exit code 0 on success; on failure, a message on stderr and a non-zer
 ```json
 {"checks": [{"name": "Engine loaded", "ok": true, "detail": "listed by the effect factory"}]}
 ```
+
+## Module internals
+
+Not part of the frontend contract; listed so the pieces can be found.
+
+| Path | What |
+|---|---|
+| `$MODDIR/stock/<path>` | The effects configs as they were before patching (`overtone safe` bind-mounts them back) |
+| `$MODDIR/system/vendor/etc/.../audio_effects.xml` | Patched copies; added lines end in `<!-- overtone -->` |
+| `/data/adb/overtone/safe_boot` | Boot id of the boot `overtone safe` ran in; safe mode is on while it matches |
+| `/data/adb/overtone/conflicts` | Conflicting modules found at boot or by `doctor` (`status` reads this cache) |
+| `/data/adb/overtone/watchdog.log` | Why the boot watchdog disabled the module, if it did |
+
+At boot `service.sh` runs `overtone boot` in the background: it compiles `state.conf`,
+refreshes the conflict list and, for three minutes, watches the audio HAL's pid. Three
+restarts in that window mean a crash loop: the module disables itself (`disable` flag)
+and enters safe mode.
