@@ -13,7 +13,9 @@ first install on the device is next. See `docs/`.
 |---|---|
 | `engine/` | The effect library (C, armeabi-v7a), its build script and host tests |
 | `module/` | The root module: install and boot scripts, the `overtone` CLI, the effects-config patcher, built-in profiles |
+| `module/webroot/` | The module's WebUI (KernelSU / APatch), local files only |
 | `tests/module/` | Patcher, CLI and profile tests (dash and the phone's `/system/bin/sh` + awk) |
+| `tests/webui/` | WebUI tests (node) and a browser preview backed by a fake CLI |
 | `tools/build-module.sh` | Builds the engine, runs all tests, packs `dist/Overtone-<version>.zip` |
 | `tools/install-dryrun.sh` | Runs the installer against the live device into a scratch dir |
 | `tools/fetch-ndk-sysroot.py` | Fetches the ARM32 sysroot + builtins from the official NDK zip |
@@ -28,7 +30,9 @@ first install on the device is next. See `docs/`.
     engine/tests/run.sh                            # engine, DSP and config tests (aarch64 + arm32)
     engine/build.sh                                # engine/build/libovertone.so
     tests/module/run.sh                            # patcher, CLI, profiles
+    node tests/webui/run.js                        # WebUI tests
     tools/build-module.sh                          # all of the above, then dist/Overtone-<version>.zip
+    tests/webui/preview.sh                         # WebUI preview with a fake CLI
 
 ## License
 
